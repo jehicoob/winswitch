@@ -1,13 +1,17 @@
 //! winswitch: selector de ventanas estilo Windows (Alt+Tab) para macOS con Cmd+Tab.
 
 mod event_tap;
+mod focus_tracker;
 mod input;
 mod login_item;
 mod menu_bar;
+mod mru;
 mod native_hotkey;
 mod permissions;
 mod selection;
+mod skylight;
 mod switcher;
+mod thumbnails;
 mod ui;
 mod windows;
 
@@ -90,6 +94,9 @@ fn start() {
     }
     // Solo con el tap ya instalado: así nunca te quedas sin ningún Cmd+Tab.
     native_hotkey::take_over();
+    focus_tracker::start();
+    // Previsualizaciones: la primera vez macOS muestra su diálogo; sin permiso, se ven iconos.
+    thumbnails::request_permission();
     menu_bar::set_status("Activo: Cmd+Tab cambia de ventana");
     eprintln!("winswitch activo.");
 }
