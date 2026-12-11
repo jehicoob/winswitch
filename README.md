@@ -93,15 +93,42 @@ desde la terminal, macOS atribuye el permiso a la terminal.
 
 Opciones de línea de comandos: `--version`, `--restore-native` y `--disable-login-item`.
 
-### Firma estable (recomendado)
+### Firma estable (recomendado si compilas)
 
-Con firma ad-hoc, macOS invalida el permiso en cada recompilación. Para evitarlo:
+macOS ata los permisos a la firma. Con firma ad-hoc cambian en cada compilación y hay
+que concederlos otra vez. Para evitarlo, una sola vez:
 
-1. En Acceso a Llaveros › Asistente para certificados › Crear un certificado:
-   nombre `winswitch-dev`, tipo «Firma de código».
-2. Ejecuta `export WINSWITCH_SIGN_IDENTITY=winswitch-dev` antes de `./scripts/run.sh`.
+```bash
+./scripts/create-signing-cert.sh
+```
 
-### Si el Cmd+Tab nativo queda desactivado
+Crea un certificado autofirmado en un llavero propio, fuera del repositorio
+(`~/.config/winswitch/signing/`, permisos 0700/0600). `scripts/bundle.sh` lo usa
+automáticamente: lo añade a la lista de llaveros solo mientras firma, la restaura y lo
+vuelve a bloquear. También admite `WINSWITCH_SIGN_IDENTITY=<identidad>` para firmar con
+otra identidad de tus llaveros.
+
+**Seguridad de esa clave.** Quien la tenga puede firmar programas que macOS tratará como
+winswitch, con acceso al teclado y a la pantalla. No la compartas ni la subas a ningún
+sitio; guarda una copia de la carpeta en un lugar cifrado. Si se filtra o la pierdes,
+borra la carpeta, vuelve a crearla y concede los permisos otra vez: un certificado
+autofirmado no se puede revocar. La contraseña del llavero está en un archivo 0600 junto a
+él: protege frente a copias accidentales, no frente a malware que se ejecute con tu usuario.
+
+## Seguridad
+
+- **Hardened runtime** en todas las firmas (local y releases; la CI lo comprueba): impide
+  inyectar código en winswitch, que tiene permisos de teclado y pantalla.
+- **Releases**: firma ad-hoc (sin claves en la CI), `.dmg` con `.sha256`, acciones fijadas
+  por SHA y el job que publica no hace checkout. Contrapartida: quien instale una release
+  vuelve a conceder los permisos en cada versión nueva. Para conservarlos habría que firmar
+  en la CI con un certificado fijo (ver «Hoja de ruta»).
+- **Atestación de procedencia**: GitHub solo la ofrece en repositorios privados con
+  Enterprise Cloud; se activará si el repositorio pasa a ser público.
+- El event tap solo actúa con Cmd+Tab y las teclas del selector; no registra ni guarda
+  ninguna tecla. Las miniaturas solo viven en memoria.
+
+## Si el Cmd+Tab nativo queda desactivado
 
 winswitch desactiva el Cmd+Tab del sistema mientras se ejecuta y lo restaura al
 salir, con SIGINT/SIGTERM o ante un panic. Si el proceso muere con `kill -9`:
@@ -157,3 +184,5 @@ con `dlsym`; si faltaran, el enfoque usa la API pública.
 9. **Ventana de ajustes**: apps excluidas y atajos configurables.
 10. **Actualizaciones desde la app**: aviso de nueva versión (requiere releases públicas, como `reins-releases`).
 11. Icono propio de la app (`.icns`).
+12. **Firma estable de releases**: Developer ID de Apple + notarización (recomendado) o un
+    certificado fijo en un *environment* de GitHub con aprobación manual.
