@@ -1,28 +1,47 @@
-//! Panel flotante del selector: una rejilla de ventanas (icono de la app + título).
+//! Panel flotante del selector: una rejilla de ventanas con cabecera (icono + título)
+//! y previsualización. Sin miniatura disponible, muestra el icono grande de la app.
 
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSBackingStoreType, NSBox,
-    NSBoxType, NSColor, NSEvent, NSFont, NSImageScaling, NSImageView, NSLineBreakMode, NSPanel,
-    NSPopUpMenuWindowLevel, NSScreen, NSTextAlignment, NSTextField, NSTitlePosition, NSView,
+    NSBoxType, NSColor, NSEvent, NSFont, NSImage, NSImageScaling, NSImageView, NSLineBreakMode,
+    NSPanel, NSPopUpMenuWindowLevel, NSScreen, NSTextField, NSTitlePosition, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
     NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
+use crate::thumbnails;
 use crate::windows::WindowInfo;
 
-const ITEM_W: f64 = 150.0;
-const ITEM_H: f64 = 124.0;
-const ICON: f64 = 72.0;
+const ITEM_W: f64 = 236.0;
+const ITEM_H: f64 = 178.0;
+const HEADER_H: f64 = 28.0;
+const HEADER_ICON: f64 = 18.0;
+const INSET: f64 = 8.0;
+const FALLBACK_ICON: f64 = 64.0;
 const GAP: f64 = 8.0;
 const PAD: f64 = 16.0;
-const LABEL_H: f64 = 34.0;
+
+struct Item {
+    frame: Retained<NSBox>,
+    preview: Retained<NSImageView>,
+    fallback: Option<Retained<NSImageView>>,
+}
+
+impl Item {
+    fn set_thumbnail(&self, image: &NSImage) {
+        self.preview.setImage(Some(image));
+        if let Some(fallback) = &self.fallback {
+            fallback.setHidden(true);
+        }
+    }
+}
 
 pub struct SwitcherPanel {
     panel: Retained<NSPanel>,
-    items: Vec<Retained<NSBox>>,
+    items: Vec<Item>,
     columns: usize,
     mtm: MainThreadMarker,
 }
@@ -110,7 +129,10 @@ impl SwitcherPanel {
                     size.height - PAD - (row as f64 + 1.0) * ITEM_H - row as f64 * GAP,
                 );
                 let item = make_item(window, origin, mtm);
-                background.addSubview(&item);
+                background.addSubview(&item.frame);
+                if let Some(image) = thumbnails::cached(window.id) {
+                    item.set_thumbnail(&image);
+                }
                 item
             })
             .collect();
@@ -129,7 +151,15 @@ impl SwitcherPanel {
         let highlight = NSColor::colorWithWhite_alpha(1.0, 0.18);
         let clear = NSColor::clearColor();
         for (i, item) in self.items.iter().enumerate() {
-            item.setFillColor(if i == index { &highlight } else { &clear });
+            item.frame
+                .setFillColor(if i == index { &highlight } else { &clear });
+        }
+    }
+
+    /// Pone la miniatura recién capturada en el elemento `index`, si el panel lo muestra.
+    pub fn set_thumbnail(&self, index: usize, image: &NSImage) {
+        if let Some(item) = self.items.get(index) {
+            item.set_thumbnail(image);
         }
     }
 
@@ -140,7 +170,7 @@ impl SwitcherPanel {
     }
 }
 
-fn make_item(window: &WindowInfo, origin: NSPoint, mtm: MainThreadMarker) -> Retained<NSBox> {
+fn make_item(window: &WindowInfo, origin: NSPoint, mtm: MainThreadMarker) -> Item {
     let frame = NSRect::new(origin, NSSize::new(ITEM_W, ITEM_H));
     let item = NSBox::initWithFrame(NSBox::alloc(mtm), frame);
     item.setBoxType(NSBoxType::Custom);
@@ -154,28 +184,32 @@ fn make_item(window: &WindowInfo, origin: NSPoint, mtm: MainThreadMarker) -> Ret
         NSView::alloc(mtm),
         NSRect::new(NSPoint::new(0.0, 0.0), frame.size),
     );
+    let alpha = if window.minimized { 0.45 } else { 1.0 };
 
+    // Cabecera: icono pequeño de la app + título de la ventana.
+    let mut label_x = INSET;
     if let Some(icon) = &window.icon {
-        let image = NSImageView::imageViewWithImage(icon, mtm);
-        image.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
-        image.setFrame(NSRect::new(
-            NSPoint::new((ITEM_W - ICON) / 2.0, ITEM_H - ICON - 8.0),
-            NSSize::new(ICON, ICON),
-        ));
-        if window.minimized {
-            image.setAlphaValue(0.45);
-        }
+        let image = image_view(
+            icon,
+            NSRect::new(
+                NSPoint::new(
+                    INSET + 2.0,
+                    ITEM_H - HEADER_H + (HEADER_H - HEADER_ICON) / 2.0,
+                ),
+                NSSize::new(HEADER_ICON, HEADER_ICON),
+            ),
+            mtm,
+        );
         content.addSubview(&image);
+        label_x += HEADER_ICON + 8.0;
     }
-
     let label = NSTextField::labelWithString(&NSString::from_str(window.label()), mtm);
     label.setFont(Some(&NSFont::systemFontOfSize(12.0)));
-    label.setAlignment(NSTextAlignment::Center);
     label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-    label.setMaximumNumberOfLines(2);
+    label.setMaximumNumberOfLines(1);
     label.setFrame(NSRect::new(
-        NSPoint::new(6.0, 6.0),
-        NSSize::new(ITEM_W - 12.0, LABEL_H),
+        NSPoint::new(label_x, ITEM_H - HEADER_H + 5.0),
+        NSSize::new(ITEM_W - label_x - INSET, 18.0),
     ));
     label.setToolTip(Some(&NSString::from_str(&format!(
         "{} — {}",
@@ -183,8 +217,51 @@ fn make_item(window: &WindowInfo, origin: NSPoint, mtm: MainThreadMarker) -> Ret
     ))));
     content.addSubview(&label);
 
+    // Zona de previsualización: la miniatura cuando llega; mientras tanto, el icono grande.
+    let preview_area = NSRect::new(
+        NSPoint::new(INSET, INSET),
+        NSSize::new(ITEM_W - 2.0 * INSET, ITEM_H - HEADER_H - INSET - 4.0),
+    );
+    let preview = NSImageView::initWithFrame(NSImageView::alloc(mtm), preview_area);
+    preview.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
+    preview.setAlphaValue(alpha);
+    preview.setWantsLayer(true);
+    if let Some(layer) = preview.layer() {
+        layer.setCornerRadius(6.0);
+        layer.setMasksToBounds(true);
+    }
+    content.addSubview(&preview);
+
+    let fallback = window.icon.as_ref().map(|icon| {
+        let view = image_view(
+            icon,
+            NSRect::new(
+                NSPoint::new(
+                    preview_area.origin.x + (preview_area.size.width - FALLBACK_ICON) / 2.0,
+                    preview_area.origin.y + (preview_area.size.height - FALLBACK_ICON) / 2.0,
+                ),
+                NSSize::new(FALLBACK_ICON, FALLBACK_ICON),
+            ),
+            mtm,
+        );
+        view.setAlphaValue(alpha);
+        content.addSubview(&view);
+        view
+    });
+
     item.setContentView(Some(&content));
-    item
+    Item {
+        frame: item,
+        preview,
+        fallback,
+    }
+}
+
+fn image_view(image: &NSImage, frame: NSRect, mtm: MainThreadMarker) -> Retained<NSImageView> {
+    let view = NSImageView::imageViewWithImage(image, mtm);
+    view.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
+    view.setFrame(frame);
+    view
 }
 
 fn screen_under_mouse(mtm: MainThreadMarker) -> Option<Retained<NSScreen>> {

@@ -20,9 +20,12 @@ Un Cmd+Tab rápido (menos de 120 ms) cambia a la ventana anterior sin mostrar el
 
 ## Requisitos
 
-- macOS 13 o posterior, con Apple Silicon o Intel.
+- macOS 14 o posterior, con Apple Silicon o Intel.
 - Rust estable (edición 2024).
-- Permiso de **Accesibilidad**. No necesita grabación de pantalla: los títulos se leen por accesibilidad.
+- Permiso de **Accesibilidad** (obligatorio): interceptar Cmd+Tab, listar y enfocar ventanas.
+- Permiso de **Grabación de pantalla** (opcional): previsualizaciones de las ventanas.
+  Sin él, cada ventana se muestra con el icono de su app. macOS pide salir y volver a
+  abrir winswitch tras concederlo; también se puede activar desde el menú.
 
 ## Instalar
 
@@ -119,27 +122,34 @@ salir, con SIGINT/SIGTERM o ante un panic. Si el proceso muere con `kill -9`:
 | `ui.rs` | `NSPanel` no activable con la rejilla de iconos y títulos |
 | `native_hotkey.rs` | Desactiva/restaura el Cmd+Tab nativo (API privada de SkyLight) |
 | `permissions.rs` | Permiso de Accesibilidad |
+| `thumbnails.rs` | Previsualizaciones con ScreenCaptureKit y su caché |
+| `mru.rs` | Historial de foco y clave de orden (lógica pura, con tests) |
+| `focus_tracker.rs` | Observa los cambios de foco (`AXObserver`, `NSWorkspace`) |
+| `skylight.rs` | Enfoca solo la ventana elegida (API privada de SkyLight vía `dlsym`) |
 | `menu_bar.rs` | Icono y menú de la barra de menús |
 | `login_item.rs` | Abrir al iniciar sesión (`SMAppService`) |
 
-APIs privadas usadas, ambas habituales en este tipo de utilidades:
-`_AXUIElementGetWindow` (de AX a `CGWindowID`) y `CGSSetSymbolicHotKeyEnabled`.
+APIs privadas usadas, habituales en este tipo de utilidades (AltTab, yabai):
+`_AXUIElementGetWindow` (de AX a `CGWindowID`), `CGSSetSymbolicHotKeyEnabled`,
+`_SLPSSetFrontProcessWithOptions` y `SLPSPostEventRecordTo`. Las dos últimas se cargan
+con `dlsym`; si faltaran, el enfoque usa la API pública.
 
 ## Limitaciones conocidas del MVP
 
 - Solo lista ventanas del Space actual, más las minimizadas o de apps ocultas.
-- El orden es el z-order actual, no un historial real de uso (MRU).
-- Muestra iconos de app, no miniaturas de ventana.
+- El historial de uso empieza cuando arranca winswitch: las ventanas que aún no has enfocado
+  van detrás, por su posición en pantalla.
+- Las ventanas minimizadas no tienen previsualización (se ve el icono).
 - Panel con desbordamiento: con muchísimas ventanas no hace scroll.
 - Ignora ventanas de apps que no responden en 250 ms a accesibilidad.
 - Las teclas no llegan al event tap mientras hay un campo de contraseña activo (*secure input*).
 
 ## Hoja de ruta hacia AltTab
 
-1. **MRU real**: observar activaciones (`NSWorkspace` + `AXObserver` de foco) y ordenar por uso.
-2. **Miniaturas** con ScreenCaptureKit (requiere permiso de grabación de pantalla).
+1. ~~**MRU real**~~ (hecho: `AXObserver` de foco por app + notificaciones de `NSWorkspace`).
+2. ~~**Miniaturas** con ScreenCaptureKit~~ (hecho: caché por ventana y refresco al abrir).
 3. **Todos los Spaces y pantalla completa** vía SkyLight (`CGSCopySpacesForWindows`, etc.).
-4. **Enfoque robusto** entre Spaces (`_SLPSSetFrontProcessWithOptions`).
+4. ~~**Enfoque de una sola ventana**~~ (hecho: `_SLPSSetFrontProcessWithOptions`); falta entre Spaces.
 5. **Ratón**: hover y clic para seleccionar.
 6. **Acciones** sobre la ventana seleccionada: cerrar (W), minimizar (M), salir de la app (Q).
 7. **Cmd+`**: ventanas de la app actual.

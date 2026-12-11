@@ -1,4 +1,5 @@
-//! Icono en la barra de menús: estado, arranque al iniciar sesión y salir.
+//! Icono en la barra de menús: estado, arranque al iniciar sesión, permiso de
+//! previsualizaciones y salir.
 
 use std::cell::RefCell;
 
@@ -7,11 +8,20 @@ use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuItem,
-    NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
+    NSStatusBar, NSStatusItem, NSVariableStatusItemLength, NSWorkspace,
 };
-use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSString, NSURL};
 
-use crate::{login_item, native_hotkey};
+use crate::{login_item, native_hotkey, thumbnails};
+
+const SCREEN_RECORDING_SETTINGS: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
+
+fn open_screen_recording_settings() {
+    if let Some(url) = NSURL::URLWithString(&NSString::from_str(SCREEN_RECORDING_SETTINGS)) {
+        NSWorkspace::sharedWorkspace().openURL(&url);
+    }
+}
 
 define_class!(
     // SAFETY: NSObject no impone requisitos a sus subclases y no implementamos Drop.
@@ -30,6 +40,15 @@ define_class!(
                 eprintln!("winswitch: no se pudo cambiar el arranque al iniciar sesión: {err}");
             }
             refresh_login_item();
+        }
+
+        // SAFETY: ver arriba.
+        #[unsafe(method(enablePreviews:))]
+        fn enable_previews(&self, _sender: Option<&AnyObject>) {
+            // La primera vez muestra el diálogo del sistema; después abrimos el panel de Ajustes.
+            if !thumbnails::request_permission() {
+                open_screen_recording_settings();
+            }
         }
 
         // SAFETY: ver arriba.
@@ -101,11 +120,28 @@ pub fn install(mtm: MainThreadMarker) {
     );
     menu.addItem(&login);
 
+    let previews = (!thumbnails::has_permission()).then(|| {
+        let entry = item(
+            mtm,
+            "Activar previsualizaciones (Grabación de pantalla)…",
+            Some(sel!(enablePreviews:)),
+            "",
+        );
+        entry.setToolTip(Some(&NSString::from_str(
+            "Tras conceder el permiso, macOS pide salir y volver a abrir winswitch.",
+        )));
+        menu.addItem(&entry);
+        entry
+    });
+
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     let quit = item(mtm, "Salir y restaurar Cmd+Tab", Some(sel!(quit:)), "q");
     menu.addItem(&quit);
 
-    for entry in [&login, &quit] {
+    for entry in [Some(&login), previews.as_ref(), Some(&quit)]
+        .into_iter()
+        .flatten()
+    {
         // SAFETY: el target vive en MENU_BAR mientras exista el menú.
         unsafe { entry.setTarget(Some(&target)) };
     }

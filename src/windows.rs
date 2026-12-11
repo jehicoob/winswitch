@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::ptr::NonNull;
 
+use crate::{focus_tracker, mru, skylight};
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSApplicationActivationOptions, NSApplicationActivationPolicy, NSImage, NSRunningApplication,
@@ -58,22 +59,29 @@ pub fn init_ax_timeout() {
     }
 }
 
-/// Lista las ventanas de las apps normales del Space actual, de la más reciente
-/// a la más antigua. Las minimizadas y las de apps ocultas van al final.
-pub fn list() -> Vec<WindowInfo> {
-    let z_order = onscreen_z_order();
+/// Apps normales (con ventanas y Dock) en ejecución, sin contar winswitch.
+pub fn regular_apps() -> Vec<Retained<NSRunningApplication>> {
     let own_pid = std::process::id() as i32;
+    NSWorkspace::sharedWorkspace()
+        .runningApplications()
+        .iter()
+        .filter(|app| {
+            app.activationPolicy() == NSApplicationActivationPolicy::Regular
+                && app.processIdentifier() != own_pid
+        })
+        .collect()
+}
 
-    let workspace = NSWorkspace::sharedWorkspace();
+/// Lista las ventanas de las apps normales del Space actual, de la más reciente
+/// a la más antigua según el historial de foco; las nunca enfocadas van después.
+pub fn list() -> Vec<WindowInfo> {
+    // La ventana enfocada ahora mismo es siempre la más reciente.
+    focus_tracker::touch_frontmost();
+    let z_order = onscreen_z_order();
+
     let mut windows = Vec::new();
-    for app in workspace.runningApplications().iter() {
-        if app.activationPolicy() != NSApplicationActivationPolicy::Regular {
-            continue;
-        }
+    for app in regular_apps() {
         let pid = app.processIdentifier();
-        if pid == own_pid {
-            continue;
-        }
         let app_name = app
             .localizedName()
             .map(|n| n.to_string())
@@ -92,8 +100,7 @@ pub fn list() -> Vec<WindowInfo> {
         }
     }
 
-    // Orden estable: primero las visibles por z-order; después el resto, tal cual.
-    windows.sort_by_key(|w| z_order.get(&w.id).copied().unwrap_or(usize::MAX));
+    windows.sort_by_key(|w| mru::sort_key(focus_tracker::rank(w.id), z_order.get(&w.id).copied()));
     windows
 }
 
@@ -108,12 +115,14 @@ pub fn focus(window: &WindowInfo) {
     if window.minimized {
         ax_set_bool(&window.element, "AXMinimized", false);
     }
-    // SAFETY: el elemento es una ventana AX válida obtenida de su app.
-    unsafe {
-        window
-            .element
-            .perform_action(&CFString::from_static_str("AXRaise"));
+    focus_tracker::touch(window.id);
+    // Vía preferida: traer al frente SOLO esta ventana (no todas las de la app).
+    if skylight::focus_window(window.pid, window.id) {
+        raise(&window.element);
+        return;
     }
+    // Alternativa pública: activa la app entera (puede subir todas sus ventanas).
+    raise(&window.element);
     ax_set_bool(&window.element, "AXMain", true);
     // SAFETY: `new_application` acepta cualquier pid; si no existe, las llamadas fallan sin más.
     let ax_app = unsafe { AXUIElement::new_application(window.pid) };
@@ -122,6 +131,31 @@ pub fn focus(window: &WindowInfo) {
         #[allow(deprecated)]
         app.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
     }
+}
+
+fn raise(element: &AXUIElement) {
+    // SAFETY: el elemento es una ventana AX válida obtenida de su app.
+    unsafe {
+        element.perform_action(&CFString::from_static_str("AXRaise"));
+    }
+}
+
+/// `CGWindowID` de una ventana AX (API privada estable `_AXUIElementGetWindow`).
+pub fn window_id(element: &AXUIElement) -> Option<CGWindowID> {
+    let mut id: CGWindowID = 0;
+    // SAFETY: `id` es un puntero válido a CGWindowID.
+    let err = unsafe { _AXUIElementGetWindow(element, &mut id) };
+    (err == AXError::Success && id != 0).then_some(id)
+}
+
+/// Ventana con el foco dentro de la app `pid`, si la hay.
+pub fn focused_window_id(pid: i32) -> Option<CGWindowID> {
+    // SAFETY: ver `focus`.
+    let app = unsafe { AXUIElement::new_application(pid) };
+    let window = ax_attr(&app, "AXFocusedWindow")?
+        .downcast::<AXUIElement>()
+        .ok()?;
+    window_id(&window)
 }
 
 /// `CGWindowID` → posición en el z-order de las ventanas visibles (capa 0).
@@ -171,12 +205,7 @@ fn ax_windows(pid: i32) -> Vec<(CFRetained<AXUIElement>, CGWindowID)> {
                 Some("AXStandardWindow" | "AXDialog")
             )
         })
-        .filter_map(|w| {
-            let mut id: CGWindowID = 0;
-            // SAFETY: `id` es un puntero válido a CGWindowID.
-            let err = unsafe { _AXUIElementGetWindow(&w, &mut id) };
-            (err == AXError::Success && id != 0).then_some((w, id))
-        })
+        .filter_map(|w| window_id(&w).map(|id| (w, id)))
         .collect()
 }
 

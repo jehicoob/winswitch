@@ -2,13 +2,17 @@
 //! Todo se ejecuta en el hilo principal (cola main de GCD y run loop principal).
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::time::Duration;
 
 use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::MainThreadMarker;
+use objc2_app_kit::NSImage;
+use objc2_core_graphics::CGWindowID;
 
 use crate::input::Command;
 use crate::selection::Selection;
+use crate::thumbnails;
 use crate::ui::SwitcherPanel;
 use crate::windows::{self, WindowInfo};
 
@@ -77,6 +81,19 @@ fn handle(command: Command) {
     });
 }
 
+/// Llega una miniatura nueva: si el panel está visible y muestra esa ventana, se actualiza.
+fn thumbnail_ready(id: CGWindowID, image: &NSImage) {
+    STATE.with_borrow(|state| {
+        let Some(s) = state.as_ref() else { return };
+        if !s.visible {
+            return;
+        }
+        if let Some(index) = s.windows.iter().position(|w| w.id == id) {
+            s.panel.set_thumbnail(index, image);
+        }
+    });
+}
+
 fn show_if_current(session: u64) {
     STATE.with_borrow_mut(|state| {
         let Some(s) = state.as_mut() else { return };
@@ -95,6 +112,9 @@ impl Switcher {
         self.session += 1;
         self.windows = windows::list();
         self.selection = Selection::open(self.windows.len(), backwards);
+        let ids: HashSet<CGWindowID> = self.windows.iter().map(|w| w.id).collect();
+        thumbnails::retain_only(&ids);
+        thumbnails::capture(ids, thumbnail_ready);
         if self.selection.is_none() {
             ACTIVE.set(false);
             return;
