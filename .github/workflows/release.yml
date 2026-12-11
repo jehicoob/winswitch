@@ -73,6 +73,8 @@ jobs:
           [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]
           [[ "$("$bin" --version)" == "winswitch $VERSION" ]]
           codesign --verify --strict target/winswitch.app
+          # Hardened runtime obligatorio: la app tiene permisos de teclado y pantalla.
+          codesign -dv target/winswitch.app 2>&1 | grep -q 'flags=.*runtime'
           (cd target && shasum -a 256 -c "winswitch-$VERSION.dmg.sha256")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
