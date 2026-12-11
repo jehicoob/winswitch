@@ -1,0 +1,161 @@
+//! Icono en la barra de menús: estado, arranque al iniciar sesión y salir.
+
+use std::cell::RefCell;
+
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuItem,
+    NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
+};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
+
+use crate::{login_item, native_hotkey};
+
+define_class!(
+    // SAFETY: NSObject no impone requisitos a sus subclases y no implementamos Drop.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WinswitchMenuTarget"]
+    struct MenuTarget;
+
+    unsafe impl NSObjectProtocol for MenuTarget {}
+
+    impl MenuTarget {
+        // SAFETY: firma de acción estándar de AppKit (`- (void)action:(id)sender`).
+        #[unsafe(method(toggleLoginItem:))]
+        fn toggle_login_item(&self, _sender: Option<&AnyObject>) {
+            if let Err(err) = login_item::set_enabled(!login_item::is_enabled()) {
+                eprintln!("winswitch: no se pudo cambiar el arranque al iniciar sesión: {err}");
+            }
+            refresh_login_item();
+        }
+
+        // SAFETY: ver arriba.
+        #[unsafe(method(quit:))]
+        fn quit(&self, _sender: Option<&AnyObject>) {
+            // `terminate` termina el proceso sin volver a `main`: restauramos antes.
+            native_hotkey::set_enabled(true);
+            NSApplication::sharedApplication(self.mtm()).terminate(None);
+        }
+    }
+);
+
+impl MenuTarget {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(());
+        // SAFETY: `init` de NSObject.
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// Retiene lo que AppKit solo referencia de forma débil (el target de los ítems).
+struct MenuBar {
+    _status_item: Retained<NSStatusItem>,
+    _target: Retained<MenuTarget>,
+    status_line: Retained<NSMenuItem>,
+    login_item: Retained<NSMenuItem>,
+}
+
+thread_local! {
+    static MENU_BAR: RefCell<Option<MenuBar>> = const { RefCell::new(None) };
+}
+
+pub fn install(mtm: MainThreadMarker) {
+    let status_item =
+        NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
+    if let Some(button) = status_item.button(mtm) {
+        let symbol = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str("rectangle.on.rectangle"),
+            Some(&NSString::from_str("winswitch")),
+        );
+        match symbol {
+            Some(image) => {
+                image.setTemplate(true);
+                button.setImage(Some(&image));
+            }
+            None => button.setTitle(&NSString::from_str("⧉")),
+        }
+    }
+
+    let target = MenuTarget::new(mtm);
+    let menu = NSMenu::new(mtm);
+    menu.setAutoenablesItems(false);
+
+    let version = format!("winswitch {}", env!("CARGO_PKG_VERSION"));
+    let title = item(mtm, &version, None, "");
+    title.setEnabled(false);
+    menu.addItem(&title);
+
+    let status_line = item(mtm, "Iniciando…", None, "");
+    status_line.setEnabled(false);
+    menu.addItem(&status_line);
+
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    let login = item(
+        mtm,
+        "Abrir al iniciar sesión",
+        Some(sel!(toggleLoginItem:)),
+        "",
+    );
+    menu.addItem(&login);
+
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    let quit = item(mtm, "Salir y restaurar Cmd+Tab", Some(sel!(quit:)), "q");
+    menu.addItem(&quit);
+
+    for entry in [&login, &quit] {
+        // SAFETY: el target vive en MENU_BAR mientras exista el menú.
+        unsafe { entry.setTarget(Some(&target)) };
+    }
+    status_item.setMenu(Some(&menu));
+
+    MENU_BAR.with_borrow_mut(|slot| {
+        *slot = Some(MenuBar {
+            _status_item: status_item,
+            _target: target,
+            status_line,
+            login_item: login,
+        });
+    });
+    refresh_login_item();
+}
+
+pub fn set_status(text: &str) {
+    MENU_BAR.with_borrow(|bar| {
+        if let Some(bar) = bar {
+            bar.status_line.setTitle(&NSString::from_str(text));
+        }
+    });
+}
+
+fn refresh_login_item() {
+    let state = if login_item::is_enabled() {
+        NSControlStateValueOn
+    } else {
+        NSControlStateValueOff
+    };
+    MENU_BAR.with_borrow(|bar| {
+        if let Some(bar) = bar {
+            bar.login_item.setState(state);
+        }
+    });
+}
+
+fn item(
+    mtm: MainThreadMarker,
+    title: &str,
+    action: Option<objc2::runtime::Sel>,
+    key: &str,
+) -> Retained<NSMenuItem> {
+    // SAFETY: la acción, si la hay, la implementa MenuTarget.
+    unsafe {
+        NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(mtm),
+            &NSString::from_str(title),
+            action,
+            &NSString::from_str(key),
+        )
+    }
+}
