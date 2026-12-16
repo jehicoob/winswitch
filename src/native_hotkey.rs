@@ -1,6 +1,6 @@
 //! Activa o desactiva el Cmd+Tab nativo de macOS (selector de apps del Dock).
 //!
-//! Usa una API privada de SkyLight (la misma vía que usa AltTab). Solo se
+//! Usa una API privada de SkyLight (la vía habitual en estas utilidades). Solo se
 //! desactiva mientras winswitch está en ejecución y se restaura al salir, al
 //! recibir SIGINT/SIGTERM o ante un panic. Si el proceso muere con SIGKILL,
 //! `winswitch --restore-native` lo restaura.

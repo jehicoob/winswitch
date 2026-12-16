@@ -4,7 +4,7 @@
 //! - Las ventanas «reales» (estándar o diálogo), su título y su estado salen de
 //!   la API de accesibilidad, que no necesita permiso de grabación de pantalla.
 //! - Se cruzan con `_AXUIElementGetWindow`, una API privada estable que usan
-//!   AltTab, yabai y similares para obtener el `CGWindowID` de un `AXUIElement`.
+//!   las utilidades de gestión de ventanas para obtener el `CGWindowID` de un `AXUIElement`.
 
 use std::collections::{HashMap, HashSet};
 use std::ptr::NonNull;

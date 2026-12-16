@@ -1,4 +1,4 @@
-//! winswitch: selector de ventanas estilo Windows (Alt+Tab) para macOS con Cmd+Tab.
+//! winswitch: selector de ventanas para macOS con Cmd+Tab.
 
 mod event_tap;
 mod focus_tracker;
