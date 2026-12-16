@@ -23,6 +23,8 @@ use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 
 /// Cada cuánto se vuelve a comprobar el permiso de Accesibilidad mientras falta.
 const PERMISSION_POLL: Duration = Duration::from_secs(2);
+/// Cada cuánto se vigila, con winswitch activo, que el permiso y el event tap sigan vivos.
+const WATCHDOG_POLL: Duration = Duration::from_secs(3);
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -90,15 +92,43 @@ fn start() {
     if let Err(err) = event_tap::install() {
         eprintln!("winswitch: {err}");
         menu_bar::set_status("Error: no se pudo interceptar el teclado");
+        schedule_permission_check();
         return;
     }
     // Solo con el tap ya instalado: así nunca te quedas sin ningún Cmd+Tab.
     native_hotkey::take_over();
-    focus_tracker::start();
-    // Previsualizaciones: la primera vez macOS muestra su diálogo; sin permiso, se ven iconos.
-    thumbnails::request_permission();
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        focus_tracker::start();
+        // Previsualizaciones: la primera vez macOS muestra su diálogo; sin permiso, iconos.
+        thumbnails::request_permission();
+    });
     menu_bar::set_status("Activo: Cmd+Tab cambia de ventana");
     eprintln!("winswitch activo.");
+    schedule_watchdog();
+}
+
+/// Si se retira Accesibilidad o macOS no reactiva el tap, winswitch se aparta: devuelve el
+/// Cmd+Tab nativo (nunca te quedas sin ninguno) y espera a recuperar el permiso.
+fn schedule_watchdog() {
+    let when = DispatchTime::try_from(WATCHDOG_POLL).unwrap_or(DispatchTime::NOW);
+    let _ = DispatchQueue::main().after(when, || {
+        if !thumbnails::has_permission() {
+            thumbnails::clear();
+        }
+        if permissions::accessibility_trusted(false) && event_tap::is_healthy() {
+            schedule_watchdog();
+            return;
+        }
+        if switcher::is_active() {
+            switcher::cancel();
+        }
+        event_tap::uninstall();
+        native_hotkey::set_enabled(true);
+        menu_bar::set_status("Falta el permiso de Accesibilidad: Cmd+Tab nativo restaurado");
+        eprintln!("winswitch: sin Accesibilidad; Cmd+Tab nativo restaurado hasta recuperarlo.");
+        schedule_permission_check();
+    });
 }
 
 fn schedule_permission_check() {

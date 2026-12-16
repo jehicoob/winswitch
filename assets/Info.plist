@@ -7,7 +7,7 @@
 	<key>CFBundleExecutable</key>
 	<string>winswitch</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.personal.winswitch</string>
+	<string>io.github.jehicoob.winswitch</string>
 	<key>CFBundleName</key>
 	<string>winswitch</string>
 	<key>CFBundlePackageType</key>

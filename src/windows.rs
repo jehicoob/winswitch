@@ -6,7 +6,7 @@
 //! - Se cruzan con `_AXUIElementGetWindow`, una API privada estable que usan
 //!   AltTab, yabai y similares para obtener el `CGWindowID` de un `AXUIElement`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ptr::NonNull;
 
 use crate::{focus_tracker, mru, skylight};
@@ -21,7 +21,7 @@ use objc2_core_foundation::{
 };
 use objc2_core_graphics::{
     CGWindowID, CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowLayer, kCGWindowNumber,
-    kCGWindowOwnerPID,
+    kCGWindowOwnerPID, kCGWindowSharingState,
 };
 
 /// Tiempo máximo por llamada de accesibilidad: una app colgada no debe congelar el selector.
@@ -157,6 +157,25 @@ pub fn focused_window_id(pid: i32) -> Option<CGWindowID> {
         .ok()?;
     window_id(&window)
 }
+
+/// Ventanas cuyas apps piden no ser capturadas (`NSWindowSharingNone`, p. ej. gestores de
+/// contraseñas): nunca se les hace miniatura.
+pub fn unshareable_ids() -> HashSet<CGWindowID> {
+    let Some(list) = CGWindowListCopyWindowInfo(CGWindowListOption::OptionAll, 0) else {
+        return HashSet::new();
+    };
+    // SAFETY: CGWindowListCopyWindowInfo devuelve un CFArray de CFDictionary<CFString, CFType>.
+    let list: &CFArray<CFDictionary<CFString, CFType>> = unsafe { list.cast_unchecked() };
+    // SAFETY: las claves son CFString estáticas del sistema.
+    let (k_sharing, k_number) = unsafe { (kCGWindowSharingState, kCGWindowNumber) };
+    list.iter()
+        .filter(|info| dict_i64(info, k_sharing) == Some(SHARING_NONE))
+        .filter_map(|info| dict_i64(&info, k_number).map(|id| id as CGWindowID))
+        .collect()
+}
+
+/// `kCGWindowSharingNone`.
+const SHARING_NONE: i64 = 0;
 
 /// `CGWindowID` → posición en el z-order de las ventanas visibles (capa 0).
 fn onscreen_z_order() -> HashMap<CGWindowID, usize> {

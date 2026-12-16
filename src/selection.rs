@@ -27,6 +27,13 @@ impl Selection {
         self.index
     }
 
+    /// Selecciona directamente un elemento (ratón); ignora índices fuera de rango.
+    pub fn set(&mut self, index: usize) {
+        if index < self.len {
+            self.index = index;
+        }
+    }
+
     pub fn next(&mut self) {
         self.index = (self.index + 1) % self.len;
     }
@@ -54,6 +61,15 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn set_selects_valid_index_only() {
+        let mut sel = Selection::open(3, false).unwrap();
+        sel.set(2);
+        assert_eq!(sel.index(), 2);
+        sel.set(7);
+        assert_eq!(sel.index(), 2);
+    }
 
     #[test]
     fn empty_list_has_no_selection() {

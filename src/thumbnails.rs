@@ -43,6 +43,11 @@ pub fn cached(id: CGWindowID) -> Option<Retained<NSImage>> {
     CACHE.with_borrow(|cache| cache.get(&id).cloned())
 }
 
+/// Descarta todas las miniaturas (p. ej. si se retira el permiso de Grabación de pantalla).
+pub fn clear() {
+    CACHE.with_borrow_mut(|cache| cache.clear());
+}
+
 /// Descarta de la caché las ventanas que ya no existen.
 pub fn retain_only(ids: &HashSet<CGWindowID>) {
     CACHE.with_borrow_mut(|cache| cache.retain(|id, _| ids.contains(id)));

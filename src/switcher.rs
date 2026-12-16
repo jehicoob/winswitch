@@ -45,6 +45,11 @@ pub fn init(mtm: MainThreadMarker) {
     });
 }
 
+/// Cierra el selector sin cambiar de ventana (p. ej. si se pierde el permiso).
+pub fn cancel() {
+    dispatch(Command::Cancel);
+}
+
 pub fn is_active() -> bool {
     ACTIVE.get()
 }
@@ -54,7 +59,7 @@ pub fn is_active() -> bool {
 pub fn dispatch(command: Command) {
     match command {
         Command::Open { .. } => ACTIVE.set(true),
-        Command::Commit | Command::Cancel => ACTIVE.set(false),
+        Command::Commit | Command::Cancel | Command::Click(_) => ACTIVE.set(false),
         _ => {}
     }
     DispatchQueue::main().exec_async(move || handle(command));
@@ -77,6 +82,13 @@ fn handle(command: Command) {
             }
             Command::Commit => s.commit(),
             Command::Cancel => s.close(),
+            Command::Hover(index) => s.update(|sel| sel.set(index)),
+            Command::Click(index) => {
+                if let Some(sel) = s.selection.as_mut() {
+                    sel.set(index);
+                }
+                s.commit();
+            }
         }
     });
 }
@@ -112,7 +124,16 @@ impl Switcher {
         self.session += 1;
         self.windows = windows::list();
         self.selection = Selection::open(self.windows.len(), backwards);
-        let ids: HashSet<CGWindowID> = self.windows.iter().map(|w| w.id).collect();
+        if !thumbnails::has_permission() {
+            thumbnails::clear();
+        }
+        let private = windows::unshareable_ids();
+        let ids: HashSet<CGWindowID> = self
+            .windows
+            .iter()
+            .map(|w| w.id)
+            .filter(|id| !private.contains(id))
+            .collect();
         thumbnails::retain_only(&ids);
         thumbnails::capture(ids, thumbnail_ready);
         if self.selection.is_none() {

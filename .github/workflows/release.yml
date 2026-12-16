@@ -52,12 +52,10 @@ jobs:
             fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Toolchain estable con los dos destinos de macOS
-        run: |
-          rustup toolchain install stable --profile minimal \
-            --target aarch64-apple-darwin --target x86_64-apple-darwin
-          rustup default stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Toolchain fijada (con los dos destinos de macOS). Sin caché: el binario publicado se
+      # compila desde cero, sin restaurar nada que hayan escrito otras ramas.
+      - name: Toolchain fijada en rust-toolchain.toml
+        run: rustup toolchain install
       - name: Empaquetar el .dmg universal
         env:
           WINSWITCH_UNIVERSAL: '1'
@@ -91,6 +89,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      # Certificado de procedencia del .dmg (artifact attestations, repositorio público).
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
@@ -103,6 +104,35 @@ jobs:
       - name: Verificar los artefactos
         working-directory: dist
         run: sha256sum -c "winswitch-$VERSION.dmg.sha256"
+      - name: Certificado de procedencia del .dmg
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/winswitch-*.dmg
+      - name: Notas de la release
+        run: |
+          set -euo pipefail
+          cat > dist/NOTES.md <<NOTES
+          ## Instalar
+
+          1. Descarga \`winswitch-$VERSION.dmg\`, ábrelo y arrastra winswitch a Aplicaciones.
+          2. Comprueba que el archivo es el que construyó el workflow de publicación de este
+             repositorio a partir de la etiqueta v$VERSION (si falla, no lo abras):
+
+             \`\`\`bash
+             shasum -a 256 -c winswitch-$VERSION.dmg.sha256
+             gh attestation verify winswitch-$VERSION.dmg --repo $GITHUB_REPOSITORY \\
+               --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml \\
+               --source-ref refs/tags/v$VERSION
+             \`\`\`
+
+          3. La app no está firmada por Apple (firma ad-hoc, sin notarizar). La primera vez,
+             ábrela; si macOS la bloquea, ve a Ajustes del Sistema › Privacidad y seguridad y
+             pulsa «Abrir igualmente». No desactives Gatekeeper.
+          4. Concede Accesibilidad (obligatorio). Grabación de pantalla es opcional (miniaturas).
+
+          Requisitos: macOS 14 o posterior, Apple Silicon o Intel. Al actualizar a otra versión,
+          macOS pedirá los permisos de nuevo.
+          NOTES
       - name: Borrador y publicación (sin sobrescribir)
         run: |
           set -euo pipefail
@@ -111,6 +141,6 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-            --title "winswitch $VERSION" --generate-notes \
+            --title "winswitch $VERSION" --notes-file dist/NOTES.md \
             "dist/winswitch-$VERSION.dmg" "dist/winswitch-$VERSION.dmg.sha256"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
