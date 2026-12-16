@@ -6,6 +6,93 @@ Sustituye el Cmd+Tab nativo (que cambia entre **apps**) por un selector de **ven
 Objetivo a largo plazo: un nivel de funcionalidad comparable a AltTab.
 Estado actual: MVP funcional (v0.1).
 
+> **Antes de instalar**, lee [qué hace winswitch en tu Mac](#qué-hace-winswitch-en-tu-mac).
+> Pide permisos sensibles (teclado y, opcionalmente, pantalla), usa APIs privadas de Apple y
+> no está firmado ni notarizado por Apple. Todo está explicado abajo, sin letra pequeña.
+
+## Qué hace winswitch en tu Mac
+
+Esta sección describe con detalle todo lo que winswitch hace en tu equipo, para que decidas
+con información completa. Cada punto se puede comprobar en el código, que es público.
+
+### Teclado (permiso de Accesibilidad, obligatorio)
+
+- Para sustituir Cmd+Tab, winswitch instala un *event tap* de macOS. Técnicamente, un event
+  tap recibe **todas** las pulsaciones de teclado de tu sesión; por eso macOS exige el
+  permiso de Accesibilidad y te lo pide de forma explícita.
+- winswitch solo mira el código de la tecla y los modificadores (Cmd, Shift, Ctrl, Option)
+  para reconocer Cmd+Tab y las teclas del selector. **No guarda, registra ni envía ninguna
+  tecla**, y no lee el texto que escribes. Código: [`src/event_tap.rs`](src/event_tap.rs) y
+  [`src/input.rs`](src/input.rs).
+- Mientras el selector está abierto, las teclas no llegan a la app que tienes delante (para
+  que Tab, flechas o Esc no actúen en ella). Fuera de eso, todas las teclas pasan intactas.
+- En campos de contraseña, macOS no entrega las teclas a ningún event tap (*secure input*).
+
+### Ventanas (permiso de Accesibilidad)
+
+- Lee la lista de ventanas de todas tus apps, con su **título**, para mostrarlas en el
+  panel, y puede traer al frente, mostrar o desminimizar la que elijas.
+- Observa qué ventana tiene el foco para ordenar por uso. Ese historial guarda solo
+  números de ventana (`CGWindowID`), en memoria, y se pierde al cerrar winswitch.
+
+### Pantalla (permiso de Grabación de pantalla, opcional)
+
+- Solo para las miniaturas. Al abrir el selector, captura una imagen pequeña (máximo
+  440 × 280 px) de cada ventana de la lista, **también de las que están tapadas** por otras.
+- Las imágenes viven solo en memoria: nunca se escriben en disco ni salen del equipo, y se
+  descartan si retiras el permiso.
+- No captura las ventanas que piden no ser capturadas (por ejemplo, de gestores de
+  contraseñas), y el propio panel no aparece al compartir pantalla ni en grabaciones.
+- Sin este permiso, winswitch funciona igual y muestra el icono de cada app.
+
+### Cambios en el sistema
+
+- **Desactiva el Cmd+Tab y el Cmd+Shift+Tab de macOS** mientras está abierto, para usar los
+  suyos. Al salir (desde el menú, por una señal de cierre o tras un error de la app) los
+  restaura. Si retiras Accesibilidad con la app abierta, también los restaura. Si el proceso
+  muere de forma abrupta (`kill -9`, un cuelgue del sistema), puede quedar desactivado: ver
+  [Si el Cmd+Tab nativo queda desactivado](#si-el-cmdtab-nativo-queda-desactivado).
+- **Abrir al iniciar sesión** solo se activa si tú lo eliges en el menú (`SMAppService`).
+- winswitch no escribe archivos, preferencias ni cachés en disco. macOS sí puede crear por su
+  cuenta `~/Library/Preferences/io.github.jehicoob.winswitch.plist` con datos del sistema
+  (por ejemplo, la posición del icono si lo mueves en la barra de menús). Sus mensajes de
+  diagnóstico (salida de error estándar) no contienen teclas, títulos ni imágenes.
+- **Red: ninguna.** No hace conexiones, no tiene telemetría, analítica ni actualizaciones
+  automáticas. Las nuevas versiones se descargan a mano desde Releases.
+
+### APIs privadas de Apple
+
+Algunas funciones no tienen API pública, así que winswitch usa APIs privadas, como otras
+utilidades de este tipo (AltTab, yabai):
+
+| API | Para qué |
+|---|---|
+| `CGSSetSymbolicHotKeyEnabled` | Desactivar y restaurar el Cmd+Tab nativo |
+| `_AXUIElementGetWindow` | Relacionar cada ventana de Accesibilidad con su número de ventana |
+| `_SLPSSetFrontProcessWithOptions`, `SLPSPostEventRecordTo` | Traer al frente solo la ventana elegida, sin las demás de la misma app |
+
+Consecuencias: una actualización de macOS puede romperlas (las dos últimas tienen
+alternativa pública si faltan) y, por usarlas, winswitch no podría estar en la App Store.
+
+### Por qué macOS avisa al abrirla
+
+- Las releases llevan **firma ad-hoc**: no están firmadas con un certificado de desarrollador
+  de Apple ni notarizadas. Por eso macOS la bloquea la primera vez y tienes que permitirla en
+  Ajustes del Sistema › Privacidad y seguridad › «Abrir igualmente». Al hacerlo, confías en
+  esta descarga: **verifícala antes** (ver [Desde una release de GitHub](#desde-una-release-de-github)).
+- La firma ad-hoc no identifica al autor. Lo que prueba el origen es la atestación de
+  procedencia de GitHub, que comprueba que el `.dmg` lo construyó el workflow público de este
+  repositorio a partir del código de esa versión.
+- macOS ata los permisos a la firma: **en cada versión nueva tendrás que concederlos otra vez**.
+- Nunca hace falta desactivar Gatekeeper ni quitar la cuarentena. Si macOS dice que la app
+  «está dañada», no la abras: descárgala de nuevo y verifícala.
+
+### Sin garantía
+
+winswitch es un proyecto personal en su primera versión (0.1), distribuido «tal cual», sin
+garantías, según sus licencias ([MIT](LICENSE-MIT) o [Apache-2.0](LICENSE-APACHE)). Revisa
+las [limitaciones conocidas](#limitaciones-conocidas-del-mvp) y cómo [desinstalarlo](#desinstalar-por-completo).
+
 ## Uso
 
 | Tecla | Acción |
@@ -36,10 +123,6 @@ Un Cmd+Tab rápido (menos de 120 ms) cambia a la ventana anterior sin mostrar el
 ./scripts/dmg.sh           # genera target/winswitch-<versión>.dmg (+ .sha256) para otro Mac
 ```
 
-Para desinstalar una copia del `.dmg`: «Salir y restaurar Cmd+Tab» desde el menú, borra la
-app de Aplicaciones y quítala de Accesibilidad y Grabación de pantalla en Ajustes del
-Sistema › Privacidad y seguridad (o ejecuta `scripts/uninstall.sh`).
-
 Con el `.dmg`: ábrelo y arrastra winswitch a Aplicaciones. Como no está firmado por Apple
 (firma ad-hoc, sin notarizar), macOS lo bloquea la primera vez: ve a Ajustes del Sistema ›
 Privacidad y seguridad y pulsa «Abrir igualmente». No desactives Gatekeeper ni quites la
@@ -63,6 +146,20 @@ gh attestation verify "winswitch-$VERSION.dmg" --repo jehicoob/winswitch \
 El `.sha256` detecta un archivo dañado; la atestación prueba el origen (el workflow de
 publicación de este repositorio, desde esa etiqueta). Si alguna falla, o si macOS dice que
 la app «está dañada», **no la abras ni quites la cuarentena**: vuelve a descargarla.
+
+### Desinstalar por completo
+
+1. En el icono de la barra de menús, desactiva «Abrir al iniciar sesión» si lo activaste y
+   elige «Salir y restaurar Cmd+Tab».
+2. Borra `winswitch.app` de Aplicaciones.
+3. En Ajustes del Sistema › Privacidad y seguridad, quita winswitch de Accesibilidad y de
+   Grabación de pantalla.
+
+4. Si existe, borra `~/Library/Preferences/io.github.jehicoob.winswitch.plist`
+   (`defaults delete io.github.jehicoob.winswitch`).
+
+Con el código, `./scripts/uninstall.sh` hace todos los pasos. winswitch no deja ningún otro
+archivo en tu equipo.
 
 ## Publicar una versión
 
@@ -203,8 +300,8 @@ con `dlsym`; si faltaran, el enfoque usa la API pública.
 7. **Cmd+`**: ventanas de la app actual.
 8. **Multi-monitor**: mostrar solo las ventanas de la pantalla activa (opcional).
 9. **Ventana de ajustes**: apps excluidas y atajos configurables.
-10. **Actualizaciones desde la app**: aviso de nueva versión (requiere releases públicas, como `reins-releases`).
-11. Icono propio de la app (`.icns`).
+10. **Aviso de nueva versión** desde la app (hoy no hace ninguna conexión de red).
+11. ~~Icono propio de la app (`.icns`)~~ (hecho).
 12. **Firma estable de releases**: Developer ID de Apple + notarización (recomendado) o un
     certificado fijo en un *environment* de GitHub con aprobación manual.
 

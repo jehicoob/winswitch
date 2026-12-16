@@ -22,6 +22,7 @@ fi
 tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1 \
   && echo "Permiso de Accesibilidad retirado." \
   || echo "Quita winswitch a mano de Ajustes › Privacidad y seguridad › Accesibilidad si sigue en la lista."
+defaults delete "$BUNDLE_ID" >/dev/null 2>&1 && echo "Preferencias del sistema para winswitch borradas." || true
 tccutil reset ScreenCapture "$BUNDLE_ID" >/dev/null 2>&1 \
   && echo "Permiso de Grabación de pantalla retirado." \
   || echo "Quita winswitch a mano de Ajustes › Privacidad y seguridad › Grabación de pantalla si sigue en la lista."

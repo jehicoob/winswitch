@@ -112,6 +112,10 @@ jobs:
         run: |
           set -euo pipefail
           cat > dist/NOTES.md <<NOTES
+          > **Antes de instalar**, lee [qué hace winswitch en tu Mac](https://github.com/$GITHUB_REPOSITORY#qu%C3%A9-hace-winswitch-en-tu-mac):
+          > qué ve del teclado y de la pantalla, qué cambia en el sistema, qué APIs privadas de
+          > Apple usa y por qué macOS avisa al abrirla. Sin red ni telemetría; no guarda teclas ni imágenes.
+
           ## Instalar
 
           1. Descarga \`winswitch-$VERSION.dmg\`, ábrelo y arrastra winswitch a Aplicaciones.
@@ -131,7 +135,8 @@ jobs:
           4. Concede Accesibilidad (obligatorio). Grabación de pantalla es opcional (miniaturas).
 
           Requisitos: macOS 14 o posterior, Apple Silicon o Intel. Al actualizar a otra versión,
-          macOS pedirá los permisos de nuevo.
+          macOS pedirá los permisos de nuevo. Para quitarla por completo, sigue
+          [Desinstalar por completo](https://github.com/$GITHUB_REPOSITORY#desinstalar-por-completo).
           NOTES
       - name: Borrador y publicación (sin sobrescribir)
         run: |
