@@ -10,7 +10,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-BUNDLE_ID="local.personal.winswitch"
+BUNDLE_ID="io.github.jehicoob.winswitch"
 APP="target/winswitch.app"
 VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
 SIGN_DIR="${WINSWITCH_SIGNING_DIR:-$HOME/.config/winswitch/signing}"

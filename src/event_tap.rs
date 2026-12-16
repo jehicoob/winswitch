@@ -11,14 +11,16 @@ use objc2_core_graphics::{
 };
 
 use crate::input::{self, EventKind, Modifiers};
-use crate::switcher;
+use crate::{native_hotkey, switcher};
 
 thread_local! {
     static TAP: RefCell<Option<CFRetained<CFMachPort>>> = const { RefCell::new(None) };
 }
 
-/// Instala el tap en el run loop principal. Falla si falta el permiso de Accesibilidad.
+/// Instala el tap en el run loop principal (sustituye al anterior, si lo hay).
+/// Falla si falta el permiso de Accesibilidad.
 pub fn install() -> Result<(), &'static str> {
+    uninstall();
     let mask: CGEventMask = [
         CGEventType::KeyDown,
         CGEventType::KeyUp,
@@ -50,6 +52,21 @@ pub fn install() -> Result<(), &'static str> {
     Ok(())
 }
 
+/// `true` si el tap existe y macOS lo mantiene activo.
+pub fn is_healthy() -> bool {
+    TAP.with_borrow(|tap| tap.as_ref().is_some_and(|tap| CGEvent::tap_is_enabled(tap)))
+}
+
+/// Retira el tap (invalidar el puerto también lo quita del run loop).
+pub fn uninstall() {
+    TAP.with_borrow_mut(|slot| {
+        if let Some(tap) = slot.take() {
+            CGEvent::tap_enable(&tap, false);
+            tap.invalidate();
+        }
+    });
+}
+
 unsafe extern "C-unwind" fn on_event(
     _proxy: CGEventTapProxy,
     ty: CGEventType,
@@ -63,6 +80,11 @@ unsafe extern "C-unwind" fn on_event(
         TAP.with_borrow(|tap| {
             if let Some(tap) = tap {
                 CGEvent::tap_enable(tap, true);
+                // Si no vuelve (p. ej. se retiró Accesibilidad), nunca dejamos al usuario
+                // sin ningún Cmd+Tab: se restaura el nativo. El vigilante de main.rs hace el resto.
+                if !CGEvent::tap_is_enabled(tap) {
+                    native_hotkey::set_enabled(true);
+                }
             }
         });
         return passthrough;

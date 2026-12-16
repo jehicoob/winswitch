@@ -15,6 +15,7 @@ Estado actual: MVP funcional (v0.1).
 | ← → ↑ ↓ | Mueve la selección |
 | Soltar Cmd / Return | Enfoca la ventana seleccionada |
 | Esc | Cancela |
+| Ratón | Pasar el puntero selecciona; un clic enfoca esa ventana |
 
 Un Cmd+Tab rápido (menos de 120 ms) cambia a la ventana anterior sin mostrar el panel.
 
@@ -31,24 +32,37 @@ Un Cmd+Tab rápido (menos de 120 ms) cambia a la ventana anterior sin mostrar el
 
 ```bash
 ./scripts/install.sh       # compila e instala /Applications/winswitch.app, y la abre
-./scripts/uninstall.sh     # la cierra, quita el inicio de sesión, la borra y retira el permiso
+./scripts/uninstall.sh     # la cierra, quita el inicio de sesión, la borra y retira los permisos
 ./scripts/dmg.sh           # genera target/winswitch-<versión>.dmg (+ .sha256) para otro Mac
 ```
 
-Con el `.dmg`: ábrelo y arrastra winswitch a Aplicaciones. Como no está firmado
-por Apple, en otro Mac la primera vez hay que abrirlo con clic derecho › Abrir (Gatekeeper).
+Para desinstalar una copia del `.dmg`: «Salir y restaurar Cmd+Tab» desde el menú, borra la
+app de Aplicaciones y quítala de Accesibilidad y Grabación de pantalla en Ajustes del
+Sistema › Privacidad y seguridad (o ejecuta `scripts/uninstall.sh`).
+
+Con el `.dmg`: ábrelo y arrastra winswitch a Aplicaciones. Como no está firmado por Apple
+(firma ad-hoc, sin notarizar), macOS lo bloquea la primera vez: ve a Ajustes del Sistema ›
+Privacidad y seguridad y pulsa «Abrir igualmente». No desactives Gatekeeper ni quites la
+cuarentena.
 
 ### Desde una release de GitHub
 
-El repositorio es privado, así que la descarga necesita `gh` autenticado:
+Descarga el `.dmg` desde [Releases](https://github.com/jehicoob/winswitch/releases) y
+compruébalo antes de abrirlo (con `gh` autenticado):
 
 ```bash
-gh release download --repo jehicoob/winswitch --pattern 'winswitch-*.dmg*' --dir ~/Downloads
-cd ~/Downloads && shasum -a 256 -c winswitch-*.dmg.sha256 && open winswitch-*.dmg
+VERSION=0.1.0
+gh release download "v$VERSION" --repo jehicoob/winswitch --pattern 'winswitch-*.dmg*' --dir ~/Downloads
+cd ~/Downloads
+shasum -a 256 -c "winswitch-$VERSION.dmg.sha256"
+gh attestation verify "winswitch-$VERSION.dmg" --repo jehicoob/winswitch \
+  --signer-workflow jehicoob/winswitch/.github/workflows/release.yml \
+  --source-ref "refs/tags/v$VERSION"
 ```
 
-Si macOS dice que la app «está dañada» (cuarentena de una descarga sin firma de Apple):
-`xattr -dr com.apple.quarantine /Applications/winswitch.app`.
+El `.sha256` detecta un archivo dañado; la atestación prueba el origen (el workflow de
+publicación de este repositorio, desde esa etiqueta). Si alguna falla, o si macOS dice que
+la app «está dañada», **no la abras ni quites la cuarentena**: vuelve a descargarla.
 
 ## Publicar una versión
 
@@ -123,10 +137,17 @@ autofirmado no se puede revocar. La contraseña del llavero está en un archivo 
   por SHA y el job que publica no hace checkout. Contrapartida: quien instale una release
   vuelve a conceder los permisos en cada versión nueva. Para conservarlos habría que firmar
   en la CI con un certificado fijo (ver «Hoja de ruta»).
-- **Atestación de procedencia**: GitHub solo la ofrece en repositorios privados con
-  Enterprise Cloud; se activará si el repositorio pasa a ser público.
+- **Atestación de procedencia** de cada `.dmg` (`actions/attest`), verificable con
+  `gh attestation verify` (ver «Desde una release de GitHub»).
+- **Cadena de publicación**: toolchain fijada en `rust-toolchain.toml`, build de la release
+  sin caché, `cargo audit` (RustSec) en cada cambio y avisos privados de vulnerabilidades.
 - El event tap solo actúa con Cmd+Tab y las teclas del selector; no registra ni guarda
-  ninguna tecla. Las miniaturas solo viven en memoria.
+  ninguna tecla. La app no hace conexiones de red.
+- Miniaturas solo en memoria; se descartan si retiras Grabación de pantalla. Las ventanas
+  que piden no ser capturadas no tienen miniatura y el panel no sale al compartir pantalla.
+- Si retiras Accesibilidad con la app abierta, winswitch devuelve el Cmd+Tab nativo.
+
+Detalles y cómo informar de una vulnerabilidad: [SECURITY.md](SECURITY.md).
 
 ## Si el Cmd+Tab nativo queda desactivado
 
@@ -177,7 +198,7 @@ con `dlsym`; si faltaran, el enfoque usa la API pública.
 2. ~~**Miniaturas** con ScreenCaptureKit~~ (hecho: caché por ventana y refresco al abrir).
 3. **Todos los Spaces y pantalla completa** vía SkyLight (`CGSCopySpacesForWindows`, etc.).
 4. ~~**Enfoque de una sola ventana**~~ (hecho: `_SLPSSetFrontProcessWithOptions`); falta entre Spaces.
-5. **Ratón**: hover y clic para seleccionar.
+5. ~~**Ratón**: hover y clic para seleccionar~~ (hecho).
 6. **Acciones** sobre la ventana seleccionada: cerrar (W), minimizar (M), salir de la app (Q).
 7. **Cmd+`**: ventanas de la app actual.
 8. **Multi-monitor**: mostrar solo las ventanas de la pantalla activa (opcional).
@@ -186,3 +207,7 @@ con `dlsym`; si faltaran, el enfoque usa la API pública.
 11. Icono propio de la app (`.icns`).
 12. **Firma estable de releases**: Developer ID de Apple + notarización (recomendado) o un
     certificado fijo en un *environment* de GitHub con aprobación manual.
+
+## Licencia
+
+Doble licencia, a tu elección: [MIT](LICENSE-MIT) o [Apache-2.0](LICENSE-APACHE).

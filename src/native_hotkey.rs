@@ -5,6 +5,8 @@
 //! recibir SIGINT/SIGTERM o ante un panic. Si el proceso muere con SIGKILL,
 //! `winswitch --restore-native` lo restaura.
 
+use std::sync::Once;
+
 /// IDs de los «symbolic hot keys» del sistema.
 const COMMAND_TAB: i32 = 1;
 const COMMAND_SHIFT_TAB: i32 = 2;
@@ -31,20 +33,23 @@ pub fn is_enabled() -> bool {
     unsafe { CGSIsSymbolicHotKeyEnabled(COMMAND_TAB) }
 }
 
-/// Desactiva el atajo nativo y deja instalados los mecanismos que lo restauran.
+/// Desactiva el atajo nativo y deja instalados (una sola vez) los mecanismos que lo restauran.
 pub fn take_over() {
-    let previous_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        set_enabled(true);
-        previous_hook(info);
-    }));
+    static RESTORERS: Once = Once::new();
+    RESTORERS.call_once(|| {
+        let previous_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            set_enabled(true);
+            previous_hook(info);
+        }));
 
-    if let Err(err) = ctrlc::set_handler(|| {
-        set_enabled(true);
-        std::process::exit(0);
-    }) {
-        eprintln!("winswitch: no se pudo instalar el manejador de señales: {err}");
-    }
+        if let Err(err) = ctrlc::set_handler(|| {
+            set_enabled(true);
+            std::process::exit(0);
+        }) {
+            eprintln!("winswitch: no se pudo instalar el manejador de señales: {err}");
+        }
+    });
 
     set_enabled(false);
 }

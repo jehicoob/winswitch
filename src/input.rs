@@ -27,13 +27,19 @@ pub struct Modifiers {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
-    Open { backwards: bool },
+    Open {
+        backwards: bool,
+    },
     Next,
     Prev,
     Up,
     Down,
     Commit,
     Cancel,
+    /// El puntero entra en el elemento `usize` del panel: solo lo selecciona.
+    Hover(usize),
+    /// Clic en el elemento `usize` del panel: lo selecciona y cambia a esa ventana.
+    Click(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

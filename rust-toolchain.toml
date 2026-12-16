@@ -1,0 +1,6 @@
+# Toolchain fijada: la CI y las releases compilan con exactamente esta versión.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Desinstala winswitch: cierra la app, restaura el Cmd+Tab nativo, quita el
-# arranque al iniciar sesión, borra /Applications/winswitch.app y retira su
-# permiso de Accesibilidad.
+# arranque al iniciar sesión, borra /Applications/winswitch.app y retira sus
+# permisos de Accesibilidad y Grabación de pantalla.
 set -euo pipefail
 
-BUNDLE_ID="local.personal.winswitch"
+BUNDLE_ID="io.github.jehicoob.winswitch"
 DEST="/Applications/winswitch.app"
 BIN="$DEST/Contents/MacOS/winswitch"
 
@@ -22,3 +22,6 @@ fi
 tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1 \
   && echo "Permiso de Accesibilidad retirado." \
   || echo "Quita winswitch a mano de Ajustes › Privacidad y seguridad › Accesibilidad si sigue en la lista."
+tccutil reset ScreenCapture "$BUNDLE_ID" >/dev/null 2>&1 \
+  && echo "Permiso de Grabación de pantalla retirado." \
+  || echo "Quita winswitch a mano de Ajustes › Privacidad y seguridad › Grabación de pantalla si sigue en la lista."
