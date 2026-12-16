@@ -1,4 +1,5 @@
-//! Enfoque de UNA ventana concreta con APIs privadas de SkyLight, como AltTab y yabai.
+//! Enfoque de UNA ventana concreta con APIs privadas de SkyLight (técnica habitual en las
+//! utilidades de gestión de ventanas para macOS).
 //!
 //! Activar una app con las APIs públicas (o con `AXFrontmost`) sube todas sus
 //! ventanas a la vez, y eso deja el orden agrupado por app. Estas funciones traen al
@@ -32,7 +33,7 @@ fn api() -> Option<&'static Api> {
     static API: OnceLock<Option<Api>> = OnceLock::new();
     API.get_or_init(|| {
         // SAFETY: dlopen/dlsym con cadenas C válidas; los tipos coinciden con los
-        // prototipos que usan AltTab y yabai.
+        // prototipos conocidos de estas funciones.
         unsafe {
             let path = c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight";
             let skylight = libc::dlopen(path.as_ptr(), libc::RTLD_LAZY);
@@ -78,7 +79,7 @@ pub fn focus_window(pid: i32, window_id: u32) -> bool {
         if (api.set_front_process)(&psn, window_id, CPS_USER_GENERATED) != 0 {
             return false;
         }
-        // Dos eventos sintéticos «make key window» (el formato que usan yabai/AltTab).
+        // Dos eventos sintéticos «make key window» (formato conocido de SkyLight).
         for kind in [0x01u8, 0x02] {
             let record = key_window_record(kind, window_id);
             (api.post_event_record)(&psn, record.as_ptr());

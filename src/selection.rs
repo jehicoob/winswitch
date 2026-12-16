@@ -7,7 +7,7 @@ pub struct Selection {
 }
 
 impl Selection {
-    /// Selección inicial al abrir el selector, igual que Alt+Tab en Windows:
+    /// Selección inicial al abrir el selector:
     /// hacia delante empieza en la ventana anterior (índice 1); hacia atrás, en la última.
     pub fn open(len: usize, backwards: bool) -> Option<Self> {
         if len == 0 {

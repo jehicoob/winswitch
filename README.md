@@ -1,9 +1,9 @@
 # winswitch
 
-Selector de ventanas para macOS al estilo de Alt+Tab de Windows, escrito en Rust.
-Sustituye el Cmd+Tab nativo (que cambia entre **apps**) por un selector de **ventanas**.
+Selector de ventanas para macOS, escrito en Rust. Sustituye el Cmd+Tab nativo (que cambia
+entre **apps**) por un selector de **ventanas**, en el orden en que las usaste y con una
+miniatura de cada una.
 
-Objetivo a largo plazo: un nivel de funcionalidad comparable a AltTab.
 Estado actual: MVP funcional (v0.1).
 
 > **Antes de instalar**, lee [qué hace winswitch en tu Mac](#qué-hace-winswitch-en-tu-mac).
@@ -62,8 +62,8 @@ con información completa. Cada punto se puede comprobar en el código, que es p
 
 ### APIs privadas de Apple
 
-Algunas funciones no tienen API pública, así que winswitch usa APIs privadas, como otras
-utilidades de este tipo (AltTab, yabai):
+Algunas funciones no tienen API pública, así que winswitch usa APIs privadas, habituales en
+las utilidades de gestión de ventanas para macOS:
 
 | API | Para qué |
 |---|---|
@@ -274,7 +274,7 @@ salir, con SIGINT/SIGTERM o ante un panic. Si el proceso muere con `kill -9`:
 | `menu_bar.rs` | Icono y menú de la barra de menús |
 | `login_item.rs` | Abrir al iniciar sesión (`SMAppService`) |
 
-APIs privadas usadas, habituales en este tipo de utilidades (AltTab, yabai):
+APIs privadas usadas, habituales en las utilidades de gestión de ventanas:
 `_AXUIElementGetWindow` (de AX a `CGWindowID`), `CGSSetSymbolicHotKeyEnabled`,
 `_SLPSSetFrontProcessWithOptions` y `SLPSPostEventRecordTo`. Las dos últimas se cargan
 con `dlsym`; si faltaran, el enfoque usa la API pública.
@@ -289,7 +289,7 @@ con `dlsym`; si faltaran, el enfoque usa la API pública.
 - Ignora ventanas de apps que no responden en 250 ms a accesibilidad.
 - Las teclas no llegan al event tap mientras hay un campo de contraseña activo (*secure input*).
 
-## Hoja de ruta hacia AltTab
+## Hoja de ruta
 
 1. ~~**MRU real**~~ (hecho: `AXObserver` de foco por app + notificaciones de `NSWorkspace`).
 2. ~~**Miniaturas** con ScreenCaptureKit~~ (hecho: caché por ventana y refresco al abrir).
