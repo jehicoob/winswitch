@@ -6,6 +6,8 @@
 	<string>winswitch</string>
 	<key>CFBundleExecutable</key>
 	<string>winswitch</string>
+	<key>CFBundleIconFile</key>
+	<string>winswitch</string>
 	<key>CFBundleIdentifier</key>
 	<string>io.github.jehicoob.winswitch</string>
 	<key>CFBundleName</key>
