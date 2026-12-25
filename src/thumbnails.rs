@@ -23,8 +23,14 @@ use objc2_screen_capture_kit::{
     SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration,
 };
 
-/// Tamaño máximo de captura en píxeles (el doble del hueco en pantalla, para Retina).
-pub const MAX_PIXELS: (f64, f64) = (440.0, 280.0);
+use crate::layout;
+use crate::settings::{Choice, Size};
+
+/// Tamaño máximo de captura en píxeles: el doble del hueco en pantalla, para Retina.
+fn max_pixels() -> (f64, f64) {
+    let (width, height) = layout::preview(Size::load().scale());
+    (2.0 * width, 2.0 * height)
+}
 
 thread_local! {
     static CACHE: RefCell<HashMap<CGWindowID, Retained<NSImage>>> = RefCell::new(HashMap::new());
@@ -58,6 +64,7 @@ pub fn capture(ids: HashSet<CGWindowID>, on_ready: fn(CGWindowID, &NSImage)) {
     if ids.is_empty() || !has_permission() {
         return;
     }
+    let max = max_pixels();
     let handler = RcBlock::new(
         move |content: *mut SCShareableContent, _error: *mut NSError| {
             // SAFETY: ScreenCaptureKit pasa un objeto válido o nulo si hubo error.
@@ -71,8 +78,7 @@ pub fn capture(ids: HashSet<CGWindowID>, on_ready: fn(CGWindowID, &NSImage)) {
                     continue;
                 }
                 let frame = unsafe { window.frame() };
-                let Some((width, height)) =
-                    fit_size(frame.size.width, frame.size.height, MAX_PIXELS)
+                let Some((width, height)) = fit_size(frame.size.width, frame.size.height, max)
                 else {
                     continue;
                 };

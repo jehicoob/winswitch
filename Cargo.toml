@@ -1,6 +1,6 @@
 [package]
 name = "winswitch"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/jehicoob/winswitch"
@@ -19,3 +19,7 @@ objc2-foundation = "0.3"
 objc2-quartz-core = "0.3"
 objc2-screen-capture-kit = "0.3"
 objc2-service-management = "0.3"
+
+[features]
+# Dibuja el panel y los ajustes sin permisos (scripts/selftest.sh). Las releases no la incluyen.
+selftest = []

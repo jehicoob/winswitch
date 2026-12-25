@@ -12,7 +12,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSString, NSURL};
 
-use crate::{login_item, native_hotkey, thumbnails};
+use crate::{login_item, native_hotkey, preferences, strings, thumbnails};
 
 const SCREEN_RECORDING_SETTINGS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
@@ -49,6 +49,12 @@ define_class!(
             if !thumbnails::request_permission() {
                 open_screen_recording_settings();
             }
+        }
+
+        // SAFETY: ver arriba.
+        #[unsafe(method(showSettings:))]
+        fn show_settings(&self, _sender: Option<&AnyObject>) {
+            preferences::show(self.mtm());
         }
 
         // SAFETY: ver arriba.
@@ -107,14 +113,16 @@ pub fn install(mtm: MainThreadMarker) {
     title.setEnabled(false);
     menu.addItem(&title);
 
-    let status_line = item(mtm, "Iniciando…", None, "");
+    let status_line = item(mtm, strings::starting(), None, "");
     status_line.setEnabled(false);
     menu.addItem(&status_line);
 
     menu.addItem(&NSMenuItem::separatorItem(mtm));
+    let settings = item(mtm, strings::settings(), Some(sel!(showSettings:)), ",");
+    menu.addItem(&settings);
     let login = item(
         mtm,
-        "Abrir al iniciar sesión",
+        strings::open_at_login(),
         Some(sel!(toggleLoginItem:)),
         "",
     );
@@ -123,24 +131,27 @@ pub fn install(mtm: MainThreadMarker) {
     let previews = (!thumbnails::has_permission()).then(|| {
         let entry = item(
             mtm,
-            "Activar previsualizaciones (Grabación de pantalla)…",
+            strings::enable_previews(),
             Some(sel!(enablePreviews:)),
             "",
         );
-        entry.setToolTip(Some(&NSString::from_str(
-            "Tras conceder el permiso, macOS pide salir y volver a abrir winswitch.",
-        )));
+        entry.setToolTip(Some(&NSString::from_str(strings::enable_previews_hint())));
         menu.addItem(&entry);
         entry
     });
 
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    let quit = item(mtm, "Salir y restaurar Cmd+Tab", Some(sel!(quit:)), "q");
+    let quit = item(mtm, strings::quit(), Some(sel!(quit:)), "q");
     menu.addItem(&quit);
 
-    for entry in [Some(&login), previews.as_ref(), Some(&quit)]
-        .into_iter()
-        .flatten()
+    for entry in [
+        Some(&settings),
+        Some(&login),
+        previews.as_ref(),
+        Some(&quit),
+    ]
+    .into_iter()
+    .flatten()
     {
         // SAFETY: el target vive en MENU_BAR mientras exista el menú.
         unsafe { entry.setTarget(Some(&target)) };
@@ -166,7 +177,7 @@ pub fn set_status(text: &str) {
     });
 }
 
-fn refresh_login_item() {
+pub fn refresh_login_item() {
     let state = if login_item::is_enabled() {
         NSControlStateValueOn
     } else {

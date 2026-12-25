@@ -17,8 +17,9 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{
-    NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
-    NSWorkspaceDidLaunchApplicationNotification, NSWorkspaceDidTerminateApplicationNotification,
+    NSWorkspace, NSWorkspaceActiveSpaceDidChangeNotification,
+    NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidLaunchApplicationNotification,
+    NSWorkspaceDidTerminateApplicationNotification,
 };
 use objc2_application_services::{AXError, AXObserver, AXUIElement};
 use objc2_core_foundation::{
@@ -59,13 +60,18 @@ thread_local! {
 
 /// Empieza a observar. Requiere el permiso de Accesibilidad.
 pub fn start() {
+    // El orden en pantalla es la mejor pista de lo que usabas antes de abrir winswitch.
+    for id in windows::visible_ids().into_iter().rev() {
+        touch(id);
+    }
     sync_observers();
     touch_frontmost();
+    windows::discover();
 
     let center = NSWorkspace::sharedWorkspace().notificationCenter();
     let queue = NSOperationQueue::mainQueue();
     // SAFETY: constantes de nombres de notificación del sistema.
-    let subscriptions: [(&_, fn()); 3] = unsafe {
+    let subscriptions: [(&_, fn()); 4] = unsafe {
         [
             (NSWorkspaceDidLaunchApplicationNotification, sync_observers),
             (
@@ -75,6 +81,10 @@ pub fn start() {
             (
                 NSWorkspaceDidActivateApplicationNotification,
                 touch_frontmost,
+            ),
+            (
+                NSWorkspaceActiveSpaceDidChangeNotification,
+                windows::discover,
             ),
         ]
     };

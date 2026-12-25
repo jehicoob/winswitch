@@ -12,8 +12,9 @@ use objc2_core_graphics::CGWindowID;
 
 use crate::input::Command;
 use crate::selection::Selection;
+use crate::settings;
 use crate::thumbnails;
-use crate::ui::SwitcherPanel;
+use crate::ui::{self, SwitcherPanel};
 use crate::windows::{self, WindowInfo};
 
 /// Retraso antes de mostrar el panel: un Cmd+Tab rápido cambia de ventana sin parpadeo.
@@ -82,7 +83,13 @@ fn handle(command: Command) {
             }
             Command::Commit => s.commit(),
             Command::Cancel => s.close(),
-            Command::Hover(index) => s.update(|sel| sel.set(index)),
+            Command::Hover(index) => {
+                if let Some(sel) = s.selection.as_mut() {
+                    sel.set(index);
+                    // El puntero ya está encima: desplazar la lista lo dejaría sobre otra.
+                    s.panel.select(sel.index(), false);
+                }
+            }
             Command::Click(index) => {
                 if let Some(sel) = s.selection.as_mut() {
                     sel.set(index);
@@ -122,7 +129,8 @@ fn show_if_current(session: u64) {
 impl Switcher {
     fn open(&mut self, backwards: bool) {
         self.session += 1;
-        self.windows = windows::list();
+        let screen = settings::active_screen_only().then(ui::active_screen_bounds);
+        self.windows = windows::list(screen.flatten());
         self.selection = Selection::open(self.windows.len(), backwards);
         if !thumbnails::has_permission() {
             thumbnails::clear();
@@ -135,7 +143,15 @@ impl Switcher {
             .filter(|id| !private.contains(id))
             .collect();
         thumbnails::retain_only(&ids);
-        thumbnails::capture(ids, thumbnail_ready);
+        // Una minimizada no se dibuja: vale más su última miniatura que una captura vacía.
+        let to_capture = self
+            .windows
+            .iter()
+            .filter(|w| !w.minimized || thumbnails::cached(w.id).is_none())
+            .map(|w| w.id)
+            .filter(|id| ids.contains(id))
+            .collect();
+        thumbnails::capture(to_capture, thumbnail_ready);
         if self.selection.is_none() {
             ACTIVE.set(false);
             return;
@@ -154,7 +170,7 @@ impl Switcher {
         if let Some(sel) = self.selection.as_mut() {
             change(sel);
             if self.visible {
-                self.panel.select(sel.index());
+                self.panel.select(sel.index(), true);
             }
         }
     }

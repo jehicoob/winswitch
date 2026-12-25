@@ -1,10 +1,10 @@
 # winswitch
 
+[English](README.en.md)
+
 Selector de ventanas para macOS, escrito en Rust. Sustituye el Cmd+Tab nativo (que cambia
 entre **apps**) por un selector de **ventanas**, en el orden en que las usaste y con una
 miniatura de cada una.
-
-Estado actual: MVP funcional (v0.1).
 
 > **Antes de instalar**, lee [qué hace winswitch en tu Mac](#qué-hace-winswitch-en-tu-mac).
 > Pide permisos sensibles (teclado y, opcionalmente, pantalla), usa APIs privadas de Apple y
@@ -37,8 +37,10 @@ con información completa. Cada punto se puede comprobar en el código, que es p
 
 ### Pantalla (permiso de Grabación de pantalla, opcional)
 
-- Solo para las miniaturas. Al abrir el selector, captura una imagen pequeña (máximo
-  440 × 280 px) de cada ventana de la lista, **también de las que están tapadas** por otras.
+- Solo para las miniaturas. Al abrir el selector, captura una imagen pequeña (según el
+  tamaño elegido en Ajustes, como mucho 616 × 386 px) de cada ventana de la lista, **también
+  de las que están tapadas** por otras o en otro escritorio. De las minimizadas conserva la
+  última que tuviera.
 - Las imágenes viven solo en memoria: nunca se escriben en disco ni salen del equipo, y se
   descartan si retiras el permiso.
 - No captura las ventanas que piden no ser capturadas (por ejemplo, de gestores de
@@ -53,10 +55,10 @@ con información completa. Cada punto se puede comprobar en el código, que es p
   muere de forma abrupta (`kill -9`, un cuelgue del sistema), puede quedar desactivado: ver
   [Si el Cmd+Tab nativo queda desactivado](#si-el-cmdtab-nativo-queda-desactivado).
 - **Abrir al iniciar sesión** solo se activa si tú lo eliges en el menú (`SMAppService`).
-- winswitch no escribe archivos, preferencias ni cachés en disco. macOS sí puede crear por su
-  cuenta `~/Library/Preferences/io.github.jehicoob.winswitch.plist` con datos del sistema
-  (por ejemplo, la posición del icono si lo mueves en la barra de menús). Sus mensajes de
-  diagnóstico (salida de error estándar) no contienen teclas, títulos ni imágenes.
+- Lo único que escribe en disco son tus ajustes, con las preferencias estándar de macOS
+  (`~/Library/Preferences/io.github.jehicoob.winswitch.plist`): idioma, apariencia, tamaño y
+  las apps que excluyas. Sus mensajes de diagnóstico (salida de error estándar) no contienen
+  teclas, títulos ni imágenes.
 - **Red: ninguna.** No hace conexiones, no tiene telemetría, analítica ni actualizaciones
   automáticas. Las nuevas versiones se descargan a mano desde Releases.
 
@@ -69,10 +71,11 @@ las utilidades de gestión de ventanas para macOS:
 |---|---|
 | `CGSSetSymbolicHotKeyEnabled` | Desactivar y restaurar el Cmd+Tab nativo |
 | `_AXUIElementGetWindow` | Relacionar cada ventana de Accesibilidad con su número de ventana |
+| `SLSCopySpacesForWindows`, `_AXUIElementCreateWithRemoteToken` | Mostrar las ventanas de otros escritorios y de pantalla completa |
 | `_SLPSSetFrontProcessWithOptions`, `SLPSPostEventRecordTo` | Traer al frente solo la ventana elegida, sin las demás de la misma app |
 
-Consecuencias: una actualización de macOS puede romperlas (las dos últimas tienen
-alternativa pública si faltan) y, por usarlas, winswitch no podría estar en la App Store.
+Consecuencias: una actualización de macOS puede romperlas (sin las de escritorios se ven las
+ventanas del actual, y las dos últimas tienen alternativa pública) y, por usarlas, winswitch no podría estar en la App Store.
 
 ### Por qué macOS avisa al abrirla
 
@@ -89,9 +92,9 @@ alternativa pública si faltan) y, por usarlas, winswitch no podría estar en la
 
 ### Sin garantía
 
-winswitch es un proyecto personal en su primera versión (0.1), distribuido «tal cual», sin
-garantías, según sus licencias ([MIT](LICENSE-MIT) o [Apache-2.0](LICENSE-APACHE)). Revisa
-las [limitaciones conocidas](#limitaciones-conocidas-del-mvp) y cómo [desinstalarlo](#desinstalar-por-completo).
+winswitch es un proyecto personal, distribuido «tal cual», sin
+garantías, según sus licencias ([MIT](LICENSE-MIT) o [Apache-2.0](LICENSE-APACHE)). Aquí
+tienes cómo [desinstalarlo](#desinstalar-por-completo).
 
 ## Uso
 
@@ -105,6 +108,20 @@ las [limitaciones conocidas](#limitaciones-conocidas-del-mvp) y cómo [desinstal
 | Ratón | Pasar el puntero selecciona; un clic enfoca esa ventana |
 
 Un Cmd+Tab rápido (menos de 120 ms) cambia a la ventana anterior sin mostrar el panel.
+
+Si hay más ventanas de las que caben, la lista se desplaza con la selección o con la rueda.
+
+## Ajustes
+
+En el icono de la barra de menús › Ajustes…:
+
+- **Idioma**: español, inglés o el del sistema.
+- **Panel**: oscuro, claro o como el sistema.
+- **Miniaturas**: pequeñas, medianas o grandes.
+- **Mostrar ventanas**: de todos los escritorios o solo del actual, y solo las de la pantalla
+  donde está el puntero.
+- **Apps excluidas**: las que no quieres ver en el selector.
+- **Abrir al iniciar sesión**.
 
 ## Requisitos
 
@@ -134,7 +151,7 @@ Descarga el `.dmg` desde [Releases](https://github.com/jehicoob/winswitch/releas
 compruébalo antes de abrirlo (con `gh` autenticado):
 
 ```bash
-VERSION=0.1.0
+VERSION=0.2.0
 gh release download "v$VERSION" --repo jehicoob/winswitch --pattern 'winswitch-*.dmg*' --dir ~/Downloads
 cd ~/Downloads
 shasum -a 256 -c "winswitch-$VERSION.dmg.sha256"
@@ -195,6 +212,7 @@ Desde el icono de la barra de menús puedes:
 
 ```bash
 cargo test                 # tests de la lógica pura (selección y teclado)
+./scripts/selftest.sh      # dibuja el panel y los ajustes, sin permisos ni tocar tu Cmd+Tab
 ./scripts/run.sh           # empaqueta target/winswitch.app, lo abre y muestra el log
 pkill -INT -x winswitch    # detiene la app y restaura el Cmd+Tab nativo
 ```
@@ -233,7 +251,7 @@ autofirmado no se puede revocar. La contraseña del llavero está en un archivo 
 - **Releases**: firma ad-hoc (sin claves en la CI), `.dmg` con `.sha256`, acciones fijadas
   por SHA y el job que publica no hace checkout. Contrapartida: quien instale una release
   vuelve a conceder los permisos en cada versión nueva. Para conservarlos habría que firmar
-  en la CI con un certificado fijo (ver «Hoja de ruta»).
+  en la CI con un certificado fijo .
 - **Atestación de procedencia** de cada `.dmg` (`actions/attest`), verificable con
   `gh attestation verify` (ver «Desde una release de GitHub»).
 - **Cadena de publicación**: toolchain fijada en `rust-toolchain.toml`, build de la release
@@ -260,6 +278,10 @@ salir, con SIGINT/SIGTERM o ante un panic. Si el proceso muere con `kill -9`:
 | Módulo | Responsabilidad |
 |---|---|
 | `input.rs` | Decide qué hacer con cada evento de teclado (lógica pura, con tests) |
+| `layout.rs` | Medidas, filas y desplazamiento del panel (lógica pura, con tests) |
+| `spaces.rs` | Ventanas de otros escritorios (APIs privadas vía `dlsym`) |
+| `settings.rs`, `preferences.rs` | Ajustes guardados y su ventana |
+| `strings.rs` | Textos en español e inglés |
 | `selection.rs` | Selección circular y por filas (lógica pura, con tests) |
 | `event_tap.rs` | `CGEventTap` de sesión; reactiva el tap si macOS lo desactiva |
 | `switcher.rs` | Controlador: abre, navega, confirma y cancela en el hilo principal |
@@ -275,35 +297,10 @@ salir, con SIGINT/SIGTERM o ante un panic. Si el proceso muere con `kill -9`:
 | `login_item.rs` | Abrir al iniciar sesión (`SMAppService`) |
 
 APIs privadas usadas, habituales en las utilidades de gestión de ventanas:
-`_AXUIElementGetWindow` (de AX a `CGWindowID`), `CGSSetSymbolicHotKeyEnabled`,
+`_AXUIElementGetWindow` (de AX a `CGWindowID`), `_AXUIElementCreateWithRemoteToken`,
+`SLSCopySpacesForWindows`, `CGSSetSymbolicHotKeyEnabled`,
 `_SLPSSetFrontProcessWithOptions` y `SLPSPostEventRecordTo`. Las dos últimas se cargan
 con `dlsym`; si faltaran, el enfoque usa la API pública.
-
-## Limitaciones conocidas del MVP
-
-- Solo lista ventanas del Space actual, más las minimizadas o de apps ocultas.
-- El historial de uso empieza cuando arranca winswitch: las ventanas que aún no has enfocado
-  van detrás, por su posición en pantalla.
-- Las ventanas minimizadas no tienen previsualización (se ve el icono).
-- Panel con desbordamiento: con muchísimas ventanas no hace scroll.
-- Ignora ventanas de apps que no responden en 250 ms a accesibilidad.
-- Las teclas no llegan al event tap mientras hay un campo de contraseña activo (*secure input*).
-
-## Hoja de ruta
-
-1. ~~**MRU real**~~ (hecho: `AXObserver` de foco por app + notificaciones de `NSWorkspace`).
-2. ~~**Miniaturas** con ScreenCaptureKit~~ (hecho: caché por ventana y refresco al abrir).
-3. **Todos los Spaces y pantalla completa** vía SkyLight (`CGSCopySpacesForWindows`, etc.).
-4. ~~**Enfoque de una sola ventana**~~ (hecho: `_SLPSSetFrontProcessWithOptions`); falta entre Spaces.
-5. ~~**Ratón**: hover y clic para seleccionar~~ (hecho).
-6. **Acciones** sobre la ventana seleccionada: cerrar (W), minimizar (M), salir de la app (Q).
-7. **Cmd+`**: ventanas de la app actual.
-8. **Multi-monitor**: mostrar solo las ventanas de la pantalla activa (opcional).
-9. **Ventana de ajustes**: apps excluidas y atajos configurables.
-10. **Aviso de nueva versión** desde la app (hoy no hace ninguna conexión de red).
-11. ~~Icono propio de la app (`.icns`)~~ (hecho).
-12. **Firma estable de releases**: Developer ID de Apple + notarización (recomendado) o un
-    certificado fijo en un *environment* de GitHub con aprobación manual.
 
 ## Licencia
 

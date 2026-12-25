@@ -32,17 +32,11 @@ struct Api {
 fn api() -> Option<&'static Api> {
     static API: OnceLock<Option<Api>> = OnceLock::new();
     API.get_or_init(|| {
-        // SAFETY: dlopen/dlsym con cadenas C válidas; los tipos coinciden con los
-        // prototipos conocidos de estas funciones.
+        // SAFETY: los tipos coinciden con los prototipos conocidos de estas funciones.
         unsafe {
-            let path = c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight";
-            let skylight = libc::dlopen(path.as_ptr(), libc::RTLD_LAZY);
-            if skylight.is_null() {
-                return None;
-            }
-            let get_process_for_pid = symbol(libc::RTLD_DEFAULT, c"GetProcessForPID")?;
-            let set_front_process = symbol(skylight, c"_SLPSSetFrontProcessWithOptions")?;
-            let post_event_record = symbol(skylight, c"SLPSPostEventRecordTo")?;
+            let get_process_for_pid = public_symbol(c"GetProcessForPID")?;
+            let set_front_process = private_symbol(c"_SLPSSetFrontProcessWithOptions")?;
+            let post_event_record = private_symbol(c"SLPSPostEventRecordTo")?;
             Some(Api {
                 get_process_for_pid: std::mem::transmute::<*mut c_void, GetProcessForPid>(
                     get_process_for_pid,
@@ -57,6 +51,24 @@ fn api() -> Option<&'static Api> {
         }
     })
     .as_ref()
+}
+
+/// Función de SkyLight, o `None` si esta versión de macOS no la tiene.
+pub fn private_symbol(name: &CStr) -> Option<*mut c_void> {
+    let path = c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight";
+    // SAFETY: ruta C válida; el framework se queda cargado mientras viva la app.
+    let skylight = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_LAZY) };
+    if skylight.is_null() {
+        return None;
+    }
+    // SAFETY: `skylight` viene de dlopen.
+    unsafe { symbol(skylight, name) }
+}
+
+/// Función de los frameworks que ya enlaza winswitch.
+pub fn public_symbol(name: &CStr) -> Option<*mut c_void> {
+    // SAFETY: RTLD_DEFAULT busca en lo ya cargado.
+    unsafe { symbol(libc::RTLD_DEFAULT, name) }
 }
 
 unsafe fn symbol(handle: *mut c_void, name: &CStr) -> Option<*mut c_void> {
