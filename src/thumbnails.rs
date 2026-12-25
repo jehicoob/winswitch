@@ -49,6 +49,11 @@ pub fn cached(id: CGWindowID) -> Option<Retained<NSImage>> {
     CACHE.with_borrow(|cache| cache.get(&id).cloned())
 }
 
+#[cfg(feature = "selftest")]
+pub fn preload(id: CGWindowID, image: Retained<NSImage>) {
+    CACHE.with_borrow_mut(|cache| cache.insert(id, image));
+}
+
 /// Descarta todas las miniaturas (p. ej. si se retira el permiso de Grabación de pantalla).
 pub fn clear() {
     CACHE.with_borrow_mut(|cache| cache.clear());

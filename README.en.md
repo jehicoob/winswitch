@@ -6,6 +6,10 @@ A window switcher for macOS, written in Rust. It replaces the built-in Cmd+Tab, 
 between **apps**, with one that switches between **windows**, in the order you used them and with a
 thumbnail of each one. In English and Spanish.
 
+![winswitch panel with thumbnails of five windows, the second one selected](docs/img/winswitch.png)
+
+*The app’s own panel, with sample windows.*
+
 ## What winswitch does on your Mac
 
 - **Keyboard (Accessibility permission, required).** To replace Cmd+Tab it installs a macOS

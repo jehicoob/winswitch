@@ -6,6 +6,10 @@ Selector de ventanas para macOS, escrito en Rust. Sustituye el Cmd+Tab nativo (q
 entre **apps**) por un selector de **ventanas**, en el orden en que las usaste y con una
 miniatura de cada una.
 
+![Panel de winswitch con las miniaturas de cinco ventanas y la segunda seleccionada](docs/img/winswitch.png)
+
+*El panel de la app, con ventanas de ejemplo.*
+
 > **Antes de instalar**, lee [qué hace winswitch en tu Mac](#qué-hace-winswitch-en-tu-mac).
 > Pide permisos sensibles (teclado y, opcionalmente, pantalla), usa APIs privadas de Apple y
 > no está firmado ni notarizado por Apple. Todo está explicado abajo, sin letra pequeña.
