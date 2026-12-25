@@ -16,32 +16,29 @@ use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSAnimatablePropertyContainer, NSAnimationContext, NSAppearance, NSAppearanceCustomization,
-    NSAppearanceNameDarkAqua, NSBackingStoreType, NSColor, NSEvent, NSFont, NSGlassEffectView,
-    NSImage, NSImageScaling, NSImageView, NSLineBreakMode, NSPanel, NSPopUpMenuWindowLevel,
-    NSResponder, NSScreen, NSTextField, NSTrackingArea, NSTrackingAreaOptions, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindowCollectionBehavior, NSWindowSharingType, NSWindowStyleMask,
+    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSBackingStoreType, NSColor, NSEvent, NSFont,
+    NSGlassEffectView, NSImage, NSImageScaling, NSImageView, NSLineBreakMode, NSPanel,
+    NSPopUpMenuWindowLevel, NSResponder, NSScreen, NSScrollView, NSScrollerStyle, NSTextField,
+    NSTrackingArea, NSTrackingAreaOptions, NSView, NSVisualEffectBlendingMode,
+    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindowCollectionBehavior,
+    NSWindowSharingType, NSWindowStyleMask,
 };
-use objc2_core_foundation::{CGPoint, CGSize};
-use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString, NSValue};
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString, NSValue};
 use objc2_quartz_core::{
     CALayer, CAMediaTiming, CASpringAnimation, CATransform3D, CATransform3DIdentity, CATransition,
     NSValueCATransform3DAdditions, kCATransitionFade,
 };
 
 use crate::input::Command;
+use crate::layout::{HEADER_H, INSET, Layout};
+use crate::settings::{Choice, Size, Theme};
 use crate::switcher;
 use crate::thumbnails;
 use crate::windows::WindowInfo;
 
-const ITEM_W: f64 = 236.0;
-const ITEM_H: f64 = 178.0;
-const HEADER_H: f64 = 28.0;
 const HEADER_ICON: f64 = 18.0;
-const INSET: f64 = 8.0;
 const FALLBACK_ICON: f64 = 64.0;
-const GAP: f64 = 8.0;
-const PAD: f64 = 16.0;
 const PANEL_RADIUS: f64 = 22.0;
 const LENS_RADIUS: f64 = 12.0;
 
@@ -154,7 +151,9 @@ pub struct SwitcherPanel {
     panel: Retained<NSPanel>,
     items: Vec<Item>,
     lens: Option<Retained<NSView>>,
-    columns: usize,
+    layout: Layout,
+    /// La lista, cuando no cabe entera en el panel.
+    scroll: Option<Retained<NSScrollView>>,
     /// Aumenta en cada show/hide: el fundido de salida solo retira el panel si sigue vigente.
     generation: Rc<Cell<u64>>,
     mtm: MainThreadMarker,
@@ -186,22 +185,19 @@ impl SwitcherPanel {
                 | NSWindowCollectionBehavior::Transient
                 | NSWindowCollectionBehavior::IgnoresCycle,
         );
-        // SAFETY: constante de nombre de apariencia del sistema.
-        if let Some(dark) = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }) {
-            panel.setAppearance(Some(&dark));
-        }
         Self {
             panel,
             items: Vec::new(),
             lens: None,
-            columns: 1,
+            layout: Layout::new(0, 1.0, (0.0, 0.0)),
+            scroll: None,
             generation: Rc::new(Cell::new(0)),
             mtm,
         }
     }
 
     pub fn columns(&self) -> usize {
-        self.columns
+        self.layout.columns
     }
 
     pub fn show(&mut self, windows: &[WindowInfo], selected: usize) {
@@ -216,32 +212,35 @@ impl SwitcherPanel {
                 NSSize::new(1440.0, 900.0),
             ));
 
-        let n = windows.len();
-        let max_columns = (((visible.size.width * 0.9) - 2.0 * PAD + GAP) / (ITEM_W + GAP)).floor();
-        self.columns = (max_columns.max(1.0) as usize).min(n.max(1));
-        let rows = n.div_ceil(self.columns).max(1);
-        let size = NSSize::new(
-            2.0 * PAD + self.columns as f64 * ITEM_W + (self.columns as f64 - 1.0) * GAP,
-            2.0 * PAD + rows as f64 * ITEM_H + (rows as f64 - 1.0) * GAP,
+        let dark = apply_theme(&self.panel);
+        let layout = Layout::new(
+            windows.len(),
+            Size::load().scale(),
+            (visible.size.width, visible.size.height),
         );
-        let bounds = NSRect::new(NSPoint::new(0.0, 0.0), size);
+        self.layout = layout;
+        let content = NSSize::new(layout.content.0, layout.content.1);
+        let size = NSSize::new(layout.panel.0, layout.panel.1);
+        let bounds = NSRect::new(NSPoint::ZERO, size);
 
-        let container = NSView::initWithFrame(NSView::alloc(mtm), bounds);
-        let root = make_background(&container, bounds, mtm);
+        let container =
+            NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::ZERO, content));
+        self.scroll = layout
+            .scrolls()
+            .then(|| make_scroll(&container, bounds, mtm));
+        let root = match &self.scroll {
+            Some(scroll) => make_background(scroll, bounds, mtm),
+            None => make_background(&container, bounds, mtm),
+        };
 
-        let lens = make_lens(mtm);
+        let lens = make_lens(&layout, dark, mtm);
         container.addSubview(&lens);
 
         self.items = windows
             .iter()
             .enumerate()
             .map(|(i, window)| {
-                let (col, row) = (i % self.columns, i / self.columns);
-                let origin = NSPoint::new(
-                    PAD + col as f64 * (ITEM_W + GAP),
-                    size.height - PAD - (row as f64 + 1.0) * ITEM_H - row as f64 * GAP,
-                );
-                let item = make_item(i, window, origin, mtm);
+                let item = make_item(i, window, &layout, mtm);
                 container.addSubview(&item.view);
                 if let Some(image) = thumbnails::cached(window.id) {
                     item.set_thumbnail(&image, false);
@@ -258,6 +257,7 @@ impl SwitcherPanel {
         );
         self.panel.setFrame_display(NSRect::new(origin, size), true);
         self.move_lens(selected, false);
+        self.scroll_to(selected);
 
         let mouse = NSEvent::mouseLocation();
         SHOWN_AT.set(Some((mouse.x, mouse.y)));
@@ -287,8 +287,27 @@ impl SwitcherPanel {
         NSAnimationContext::runAnimationGroup(&changes);
     }
 
-    pub fn select(&self, index: usize) {
+    /// Selecciona un elemento. Con `reveal`, lo desplaza a la vista si hace falta.
+    pub fn select(&self, index: usize, reveal: bool) {
         self.move_lens(index, true);
+        if reveal {
+            self.scroll_to(index);
+        }
+    }
+
+    fn scroll_to(&self, index: usize) {
+        let Some(scroll) = &self.scroll else { return };
+        let clip = scroll.contentView();
+        let current = clip.bounds().origin.y;
+        let target = self.layout.scroll_to(index, current);
+        if target == current {
+            return;
+        }
+        // La lista se mueve bajo el puntero quieto: que no cambie la selección.
+        let mouse = NSEvent::mouseLocation();
+        SHOWN_AT.set(Some((mouse.x, mouse.y)));
+        clip.scrollToPoint(NSPoint::new(0.0, target));
+        scroll.reflectScrolledClipView(&clip);
     }
 
     /// Pone la miniatura recién capturada en el elemento `index`, si el panel lo muestra.
@@ -303,6 +322,7 @@ impl SwitcherPanel {
         let current = self.generation.get();
         self.items.clear();
         self.lens = None;
+        self.scroll = None;
         SHOWN_AT.set(None);
         self.panel.setIgnoresMouseEvents(true);
 
@@ -407,18 +427,61 @@ fn make_background(container: &NSView, bounds: NSRect, mtm: MainThreadMarker) ->
     root
 }
 
+/// Apariencia del panel según los ajustes. Devuelve si queda oscuro.
+fn apply_theme(panel: &NSPanel) -> bool {
+    // SAFETY: constantes de nombres de apariencia del sistema.
+    let (aqua, dark_aqua) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+    let name = match Theme::load() {
+        Theme::Dark => Some(dark_aqua),
+        Theme::Light => Some(aqua),
+        Theme::System => None,
+    };
+    panel.setAppearance(name.and_then(NSAppearance::appearanceNamed).as_deref());
+    let names = NSArray::from_slice(&[aqua, dark_aqua]);
+    panel
+        .effectiveAppearance()
+        .bestMatchFromAppearancesWithNames(&names)
+        .is_some_and(|best| &*best == dark_aqua)
+}
+
+/// Lista desplazable, sin fondo propio, para cuando hay más ventanas de las que caben.
+fn make_scroll(
+    container: &NSView,
+    bounds: NSRect,
+    mtm: MainThreadMarker,
+) -> Retained<NSScrollView> {
+    let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), bounds);
+    scroll.setDrawsBackground(false);
+    scroll.setHasVerticalScroller(true);
+    scroll.setScrollerStyle(NSScrollerStyle::Overlay);
+    scroll.setDocumentView(Some(container));
+    // El origen está abajo: se empieza por el principio de la lista, arriba.
+    let top = container.frame().size.height - bounds.size.height;
+    scroll.contentView().scrollToPoint(NSPoint::new(0.0, top));
+    scroll
+}
+
 /// Lente de selección: superficie translúcida con borde especular y sombra suave.
-fn make_lens(mtm: MainThreadMarker) -> Retained<NSView> {
+fn make_lens(layout: &Layout, dark: bool, mtm: MainThreadMarker) -> Retained<NSView> {
     let lens = NSView::initWithFrame(
         NSView::alloc(mtm),
-        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(ITEM_W, ITEM_H)),
+        NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(layout.item_w, layout.item_h),
+        ),
     );
+    // Más luz sobre un panel oscuro; más sombra sobre uno claro.
+    let (tone, fill, border) = if dark {
+        (1.0, 0.15, 0.32)
+    } else {
+        (0.0, 0.09, 0.2)
+    };
     lens.setWantsLayer(true);
     if let Some(layer) = lens.layer() {
         layer.setCornerRadius(LENS_RADIUS);
-        layer.setBackgroundColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.15).CGColor()));
+        layer.setBackgroundColor(Some(&NSColor::colorWithWhite_alpha(tone, fill).CGColor()));
         layer.setBorderWidth(1.0);
-        layer.setBorderColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.32).CGColor()));
+        layer.setBorderColor(Some(&NSColor::colorWithWhite_alpha(tone, border).CGColor()));
         layer.setShadowColor(Some(&NSColor::blackColor().CGColor()));
         layer.setShadowOpacity(0.28);
         layer.setShadowRadius(10.0);
@@ -427,8 +490,11 @@ fn make_lens(mtm: MainThreadMarker) -> Retained<NSView> {
     lens
 }
 
-fn make_item(index: usize, window: &WindowInfo, origin: NSPoint, mtm: MainThreadMarker) -> Item {
-    let frame = NSRect::new(origin, NSSize::new(ITEM_W, ITEM_H));
+fn make_item(index: usize, window: &WindowInfo, layout: &Layout, mtm: MainThreadMarker) -> Item {
+    let (item_w, item_h) = (layout.item_w, layout.item_h);
+    let (x, y) = layout.origin(index);
+    let origin = NSPoint::new(x, y);
+    let frame = NSRect::new(origin, NSSize::new(item_w, item_h));
     let view = ItemView::new(index, frame, mtm);
     view.setWantsLayer(true);
     view.setToolTip(Some(&NSString::from_str(&format!(
@@ -445,7 +511,7 @@ fn make_item(index: usize, window: &WindowInfo, origin: NSPoint, mtm: MainThread
             NSRect::new(
                 NSPoint::new(
                     INSET + 2.0,
-                    ITEM_H - HEADER_H + (HEADER_H - HEADER_ICON) / 2.0,
+                    item_h - HEADER_H + (HEADER_H - HEADER_ICON) / 2.0,
                 ),
                 NSSize::new(HEADER_ICON, HEADER_ICON),
             ),
@@ -459,15 +525,15 @@ fn make_item(index: usize, window: &WindowInfo, origin: NSPoint, mtm: MainThread
     label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     label.setMaximumNumberOfLines(1);
     label.setFrame(NSRect::new(
-        NSPoint::new(label_x, ITEM_H - HEADER_H + 5.0),
-        NSSize::new(ITEM_W - label_x - INSET, 18.0),
+        NSPoint::new(label_x, item_h - HEADER_H + 5.0),
+        NSSize::new(item_w - label_x - INSET, 18.0),
     ));
     view.addSubview(&label);
 
     // Zona de previsualización: la miniatura cuando llega; mientras tanto, el icono grande.
     let preview_area = NSRect::new(
         NSPoint::new(INSET, INSET),
-        NSSize::new(ITEM_W - 2.0 * INSET, ITEM_H - HEADER_H - INSET - 4.0),
+        NSSize::new(item_w - 2.0 * INSET, item_h - HEADER_H - INSET - 4.0),
     );
     let preview = NSImageView::initWithFrame(NSImageView::alloc(mtm), preview_area);
     preview.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
@@ -564,12 +630,29 @@ fn image_view(image: &NSImage, frame: NSRect, mtm: MainThreadMarker) -> Retained
     view
 }
 
+/// La pantalla donde está el puntero, en coordenadas de CoreGraphics (origen arriba).
+pub fn active_screen_bounds() -> Option<CGRect> {
+    let mtm = MainThreadMarker::new()?;
+    let frame = screen_under_mouse(mtm)?.frame();
+    // La primera pantalla es la que fija el origen de los dos sistemas de coordenadas.
+    let primary = NSScreen::screens(mtm).firstObject()?.frame().size.height;
+    let top = primary - frame.origin.y - frame.size.height;
+    Some(CGRect::new(CGPoint::new(frame.origin.x, top), frame.size))
+}
+
 fn screen_under_mouse(mtm: MainThreadMarker) -> Option<Retained<NSScreen>> {
     let mouse = NSEvent::mouseLocation();
     NSScreen::screens(mtm)
         .iter()
         .find(|screen| contains(screen.frame(), mouse))
         .or_else(|| NSScreen::mainScreen(mtm))
+}
+
+#[cfg(feature = "selftest")]
+impl SwitcherPanel {
+    pub fn window(&self) -> &NSPanel {
+        &self.panel
+    }
 }
 
 #[cfg(test)]

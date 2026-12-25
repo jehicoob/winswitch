@@ -3,13 +3,20 @@
 mod event_tap;
 mod focus_tracker;
 mod input;
+mod layout;
 mod login_item;
 mod menu_bar;
 mod mru;
 mod native_hotkey;
 mod permissions;
+mod preferences;
 mod selection;
+#[cfg(feature = "selftest")]
+mod selftest;
+mod settings;
 mod skylight;
+mod spaces;
+mod strings;
 mod switcher;
 mod thumbnails;
 mod ui;
@@ -36,6 +43,11 @@ fn main() {
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
+    #[cfg(feature = "selftest")]
+    if selftest::run(&app, mtm) {
+        return;
+    }
+
     windows::init_ax_timeout();
     switcher::init(mtm);
     menu_bar::install(mtm);
@@ -43,7 +55,7 @@ fn main() {
     if permissions::accessibility_trusted(true) {
         start();
     } else {
-        menu_bar::set_status("Falta el permiso de Accesibilidad");
+        menu_bar::set_status(strings::missing_permission());
         eprintln!(
             "winswitch: concede el permiso en Ajustes del Sistema › Privacidad y seguridad › \
              Accesibilidad. Se activará solo en cuanto lo hagas."
@@ -65,11 +77,13 @@ fn run_cli(args: &[String]) -> Option<i32> {
         }
         Some("--restore-native") => {
             native_hotkey::set_enabled(true);
-            println!(
-                "Cmd+Tab nativo restaurado (activo: {}).",
-                native_hotkey::is_enabled()
-            );
-            Some(0)
+            if native_hotkey::is_enabled() {
+                println!("{}", strings::native_restored());
+                Some(0)
+            } else {
+                eprintln!("{}", strings::native_not_restored());
+                Some(1)
+            }
         }
         Some("--disable-login-item") => match login_item::set_enabled(false) {
             Ok(()) => Some(0),
@@ -80,8 +94,9 @@ fn run_cli(args: &[String]) -> Option<i32> {
         },
         Some(other) => {
             eprintln!(
-                "Opción desconocida: {other}\n\
-                 Uso: winswitch [--version | --restore-native | --disable-login-item]"
+                "{} {other}\n{}",
+                strings::unknown_option(),
+                strings::usage()
             );
             Some(2)
         }
@@ -91,7 +106,7 @@ fn run_cli(args: &[String]) -> Option<i32> {
 fn start() {
     if let Err(err) = event_tap::install() {
         eprintln!("winswitch: {err}");
-        menu_bar::set_status("Error: no se pudo interceptar el teclado");
+        menu_bar::set_status(strings::keyboard_error());
         schedule_permission_check();
         return;
     }
@@ -103,7 +118,7 @@ fn start() {
         // Previsualizaciones: la primera vez macOS muestra su diálogo; sin permiso, iconos.
         thumbnails::request_permission();
     });
-    menu_bar::set_status("Activo: Cmd+Tab cambia de ventana");
+    menu_bar::set_status(strings::active());
     eprintln!("winswitch activo.");
     schedule_watchdog();
 }
@@ -125,7 +140,7 @@ fn schedule_watchdog() {
         }
         event_tap::uninstall();
         native_hotkey::set_enabled(true);
-        menu_bar::set_status("Falta el permiso de Accesibilidad: Cmd+Tab nativo restaurado");
+        menu_bar::set_status(strings::permission_lost());
         eprintln!("winswitch: sin Accesibilidad; Cmd+Tab nativo restaurado hasta recuperarlo.");
         schedule_permission_check();
     });
